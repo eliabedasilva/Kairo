@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+
+# Poetry
+poetry.lock
+
+# Pytest / coverage
+.pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Streamlit
+.streamlit/secrets.toml
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Media pesada (não versionar vídeos de teste nem outputs)
+*.mp4
+*.mov
+*.avi
+*.mkv
+out/
+dist/
+
+# Modelos locais
+models/
+*.bin
+*.pt
+
+# IDE
+.vscode/
+.idea/
