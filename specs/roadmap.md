@@ -6,24 +6,24 @@ Cada fase termina com um artefato demonstrável. Nada de fase gigante.
 
 ## Fase 0 — Setup base
 **Objetivo:** repo clonável roda teste em 3 comandos.
-- [ ] `pyproject.toml` com deps: `faster-whisper`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`
-- [ ] `pytest` verde com 1 teste dummy em `src/kairo/`
-- [ ] pasta `examples/videos/` (3 mp4 curtos 30-90s, ignorados no git se pesados) + `docs/` para saídas
+- [x] `pyproject.toml` com deps: `faster-whisper`, `numpy`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`, `ruff`
+- [x] `pytest` verde com smoke test em `src/kairo/`
+- [x] pastas `data/videos/`, `data/transcripts/`, `data/outputs/` (ignoradas) + `docs/` para saídas
 - **Done:** `poetry install && pytest` passa em Windows limpo.
 
 ## Fase 1 — Render fake 2x3 (visual travado)
 **Objetivo:** definir o layout igual à referência real.
-- [ ] `src/kairo/render.py`: `render_grid(frames: list[Image], subtitles: list[str]) -> Image` 1080x1620, 2x3 colada sem gaps, legenda embaixo centralizada, branco/amarelo com `stroke_width` preto
-- [ ] script fake com 6 cores + 6 frases da referência → `docs/mockups/v1_render_fake.png`
-- [ ] validação visual no celular: legibilidade e fidelidade à referência
+- [x] `src/kairo/render.py`: `render_grid(frames, subtitles, width=1080, height=1620, subtitle_color="yellow") -> Image`, 2x3 colada, legenda com `stroke_width` preto, contrato rígido 6+6
+- [x] script fake com 6 cores + 6 frases da referência → `docs/mockups/v1_render_fake.png`
+- [x] validação visual: legível, fiel à referência (aprovada pelo dono)
 - **Done:** imagem fake aprovada. Sem vídeo, sem modelo.
 
 ## Fase 2 — Transcribe real
 **Objetivo:** áudio → segmentos com tempo.
-- [ ] `src/kairo/transcribe.py`: `transcribe(path) -> list[{start, end, text}]` via `faster-whisper` modelo `small`, `language=pt`
-- [ ] roda nos 3 vídeos, salva `examples/transcripts/*.json`
-- [ ] teste com áudio curto fake (mock do modelo, sem baixar peso no CI)
-- **Done:** 3 JSONs reais com 30-90s transcritos, erro aceitável em gíria.
+- [x] `src/kairo/transcribe.py`: `transcribe(path, model="small", language="pt") -> list[{start, end, text}]` via `faster-whisper`, decode por `ffmpeg` (workaround `av>=15`)
+- [x] roda no vídeo real `data/videos/Breaking Bad - This Is Not Meth.mp4` (~2:30, `language="en"`), salva `data/transcripts/breaking-bad.json` (32 segmentos)
+- [x] teste com mock do modelo, sem baixar peso no CI
+- **Done:** transcript real cobre o vídeo inteiro com start/end/text.
 
 ## Fase 3 — Heurística top-5 (risco principal)
 **Objetivo:** responder “a peneira acha história?”.
