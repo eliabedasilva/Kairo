@@ -9,10 +9,10 @@
 - Vídeo real: `data/videos/Breaking Bad - This Is Not Meth.mp4` (~2:30, 10MB, ignorado no git). Serve também para Fase 3/4.
 
 ## Tasks
-- [ ] 1. **Mover para data/** — remover `examples/` (Fase 0), usar `data/videos/`, `data/transcripts/`, `data/outputs/` (tudo ignorado). Toca: `.gitignore`, `examples/`.
-- [ ] 2. **Contrato transcribe** — `src/kairo/transcribe.py` com `transcribe(path, model="small", language="pt") -> list[{start, end, text}]`. Toca: `src/kairo/transcribe.py`.
-- [ ] 3. **Teste com mock** — `tests/test_transcribe.py` injeta modelo fake (2 segmentos fixos), sem baixar peso no CI. Toca: `tests/test_transcribe.py`.
-- [ ] 4. **Rodar no vídeo real** — gerar `data/transcripts/breaking-bad.json` + logar duração, nº segmentos, trecho inicial. Toca: `data/transcripts/` (local).
+- [x] 1. **Mover para data/** — remover `examples/` (Fase 0), usar `data/videos/`, `data/transcripts/`, `data/outputs/` (tudo ignorado). Toca: `.gitignore`, `examples/`.
+- [x] 2. **Contrato transcribe** — `src/kairo/transcribe.py` com `transcribe(path, model="small", language="pt") -> list[{start, end, text}]`. Toca: `src/kairo/transcribe.py`.
+- [x] 3. **Teste com mock** — `tests/test_transcribe.py` injeta modelo fake (2 segmentos fixos), sem baixar peso no CI. Toca: `tests/test_transcribe.py`.
+- [x] 4. **Rodar no vídeo real** — gerar `data/transcripts/breaking-bad.json` + logar duração, nº segmentos, trecho inicial. Toca: `data/transcripts/` (local).
 
 ## Validar
 - `poetry run pytest tests/test_transcribe.py -q` → verde
