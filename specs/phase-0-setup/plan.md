@@ -8,10 +8,10 @@ Repo clonável roda `pytest` em 3 comandos. Done do roadmap Fase 0.
 - Base atual: `pyproject.toml` vazio, `src/kairo/__init__.py` vazio, `specs/` com constituição.
 
 ## Tasks
-- [ ] 1. **Deps no pyproject** — adicionar `faster-whisper`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`. Toca: `pyproject.toml`.
-- [ ] 2. **Smoke test** — criar `src/kairo/__init__.py` com `__version__` + `tests/test_smoke.py` que importa pacote. Toca: `src/kairo/__init__.py`, `tests/test_smoke.py`.
-- [ ] 3. **Pastas de trabalho** — criar `examples/videos/.gitkeep`, `examples/transcripts/.gitkeep`, `docs/review/.gitkeep`. Toca: `examples/`, `docs/`.
-- [ ] 4. **Sanidade Windows** — `poetry install && pytest` passa local.
+- [x] 1. **Deps no pyproject** — adicionar `faster-whisper`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`. Toca: `pyproject.toml`.
+- [x] 2. **Smoke test** — criar `src/kairo/__init__.py` com `__version__` + `tests/test_smoke.py` que importa pacote. Toca: `src/kairo/__init__.py`, `tests/test_smoke.py`.
+- [x] 3. **Pastas de trabalho** — criar `examples/videos/.gitkeep`, `examples/transcripts/.gitkeep`, `docs/review/.gitkeep`. Toca: `examples/`, `docs/`.
+- [x] 4. **Sanidade Windows** — `poetry install && pytest` passa local.
 
 ## Validar
 - `poetry install`
