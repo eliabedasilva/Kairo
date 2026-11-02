@@ -28,17 +28,16 @@ Mockups de alinhamento:
 - `docs/mockups/mockup_C_grade2x2_limpa.png` (descartado: pouco conteúdo)
 - `docs/mockups/mockup_D_grade2x3_padrao.png` (padrão adotado)
 
-## Para quem
-1. **Clientes freela:** social medias, agências de cortes, podcasters — querem volume sem editar.
-2. **Recrutadores / tech leads:** avaliam Python + IA aplicada em 30s de README.
-3. **Autor:** portfólio para GitHub, sites freela (Workana/Upwork) e futuro site próprio. Objetivo final: freelas e/ou emprego.
+## Usuários
+1. **Criadores de conteúdo:** podcasters, canais de cortes, social medias — precisam de volume sem edição manual.
+2. **Desenvolvedores:** usam como CLI local ou como referência open-source de pipeline transcrição → seleção → render.
 
-## Escopo MVP (rápido, 1-2 semanas)
+## Escopo MVP
 Entregas:
 1. **Core CLI:** `kairo video.mp4 -o saida.png` (sem login, sem banco)
-2. **Prova visual:** pasta `docs/` + `examples/` com antes/depois reais
+2. **Exemplos:** pasta `docs/` + `examples/` com pares entrada/saída
 3. **Demo web mínima:** `app.py` Streamlit (upload -> preview -> download)
-4. **README matador:** problema, demo, 3 comandos para rodar, arquitetura, limitações honestas, roadmap
+4. **README:** problema, demo, 3 comandos para rodar, arquitetura, limitações, roadmap
 
 Fora do escopo MVP:
 - Download de YouTube/TikTok, vídeos de 2h, auth, banco, fila, multi-usuário, editor visual, deploy multi-tenant, app mobile.
@@ -46,9 +45,9 @@ Fora do escopo MVP:
 ## Critérios de sucesso
 - [ ] 3 vídeos de teste geram 3 imagens 2x3 legíveis no celular
 - [ ] Legenda corresponde ao segundo do frame (±0.5s)
-- [ ] História tem gancho no quadro 1 e punch no quadro 6 (avaliação humana)
-- [ ] `pip install + kairo video.mp4` funciona em máquina Windows limpa
-- [ ] README explica em 30s o que entra, o que sai e por quê
+- [ ] História tem gancho no quadro 1 e fechamento no quadro 6 (avaliação humana)
+- [ ] `pip install + kairo video.mp4` funciona em instalação limpa
+- [ ] README documenta entrada, saída e arquitetura
 
 ## Princípios
 1. Core puro e testável, UI é casca fina.
