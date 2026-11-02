@@ -30,6 +30,7 @@ Desktop.ini
 *.mkv
 out/
 dist/
+data/
 
 # Modelos locais
 models/
