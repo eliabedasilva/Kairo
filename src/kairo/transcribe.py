@@ -1,4 +1,4 @@
-"""Transcrição de áudio/vídeo com faster-whisper."""
+"""Audio/video transcription with faster-whisper."""
 
 import subprocess
 from pathlib import Path
@@ -8,9 +8,9 @@ from faster_whisper import WhisperModel
 
 
 def _decode_16k_mono(path: str | Path) -> np.ndarray:
-    """Decodifica qualquer mídia para float32 mono 16kHz via ffmpeg.
+    """Decode any media to float32 mono 16kHz via ffmpeg.
 
-    Evita o decodificador interno do faster-whisper (incompatível com av>=15).
+    Avoids the faster-whisper internal decoder (incompatible with av>=15).
     """
     cmd = [
         "ffmpeg",

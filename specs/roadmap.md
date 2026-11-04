@@ -34,25 +34,25 @@ Cada fase termina com um artefato demonstrável. Nada de fase gigante.
 - **Done:** agente curador (qualidade>quantidade, 1-3 max, proibido filler/1-fala) entrega blocos ~20-50s com setup+payoff juntos, persistidos em JSON.
 
 ## Fase 4 — Agente rank (top-N + 6 legendas)
-**Objetivo:** candidatos → rankeado + vencedor pronto pro render.
-- [ ] `src/kairo/agent_rank.py`: input `cuts.json` + transcript full como contexto, output `{ranked_ids, winner_id, subtitles[6], reason}` via `create_agent`
-- [ ] MVP usa só `winner` (ex `CUT-03`), mas `ranked_ids` fica salvo para usuário final gerar qualquer/todos depois
-- [ ] regra legenda “5-12 palavras, sem cortar ideia”, 6 legendas com timestamp real para `render_grid` Fase 1
-- **Done:** nos mesmos vídeos, `winner` tem gancho no Q1 e fechamento no Q6 (avaliação humana).
+**Objetivo:** candidatos → rankeado + sugestão inicial pronta pro render, com escolha pelo usuário.
+- [x] `src/kairo/agent_rank.py`: input `cuts.json` + transcript full como contexto, output `{ranked_ids, winner_id, subtitles[6], reason}` via `create_agent`
+- [x] `winner` é sugestão inicial; `ranked_ids` + reasons alimentam escolha no CLI/App (não gera winner direto sem mostrar lista)
+- [x] regra legenda “5-12 palavras, sem cortar ideia”, 6 legendas com timestamp real para `render_grid` Fase 1
+- **Done:** rank com 3 cortes BB + 3 MR, `fase4_winner.json` válido com Q1 gancho + Q6 fechamento (winner 3 aceito como sugestão, twist em último expõe fragmentação Fase 3).
 
 ## Fase 5 — Pipeline + CLI
-**Objetivo:** ligar tudo em 1 comando.
-- [ ] `src/kairo/pipeline.py`: `run(video, grid=2x3, provider=ollama|openrouter) -> png` (transcribe → agent_find → agent_rank → frames via OpenCV no meio da frase → render)
+**Objetivo:** ligar tudo em 1 comando, com escolha de corte.
+- [ ] `src/kairo/pipeline.py`: `run(video, grid=2x3, provider=ollama|openrouter, cut=winner|id|all) -> png(s)` (transcribe → agent_find → agent_rank → [escolha] → frames via OpenCV no meio da frase → render)
 - [ ] `src/kairo/frames.py`: extrai frame no `mid=(start+end)/2`, crop quadrado central
-- [ ] `cli.py` com `typer`
-- **Done:** `kairo video.mp4 -o saida.png` gera 3 saídas end-to-end (requer Ollama local ou chave OpenRouter).
+- [ ] `cli.py` com `typer`: default mostra lista rankeada e gera `winner`; `--cut <id>` gera um específico, `--all` gera todos
+- **Done:** `kairo video.mp4 -o saida.png` gera winner; `--all` gera 1 png por corte (requer Ollama local ou chave OpenRouter).
 
 ## Fase 6 — App + documentação
-**Objetivo:** demo utilizável e documentação completa.
-- [ ] `app.py` Streamlit casca fina: upload → preview 6 quadros → ajustes (tamanho fonte) → download + modo manual (ajustar início/fim)
+**Objetivo:** demo utilizável com escolha entre rankeados e documentação completa.
+- [ ] `app.py` Streamlit casca fina: upload → lista rankeada (radio id + reason + tempos + texto) → preview 6 quadros do selecionado (default winner) → ajustes (tamanho fonte) → download + modo manual (ajustar início/fim)
 - [ ] `examples/` com 3 pares entrada/saída + `README.md` (problema, demo, 3 comandos, arquitetura, limitações, roadmap v2)
 - [ ] teste de clone limpo
-- **Done:** demo funcional + README documenta entrada, saída e arquitetura. Critérios de `mission.md` marcados.
+- **Done:** demo funcional permite escolher qualquer corte rankeado + README documenta entrada, saída e arquitetura. Critérios de `mission.md` marcados.
 
 ## Pós-MVP (v2, fora deste roadmap)
-- Download YouTube/TikTok, vídeos 2h com chunking, face-detect crop, batch pasta inteira + escolha manual entre rankeados, estilos de legenda, deploy Cloud com fila, métricas de viralidade.
+- Download YouTube/TikTok, vídeos 2h com chunking, face-detect crop, batch pasta inteira, estilos de legenda, deploy Cloud com fila, métricas de viralidade.
