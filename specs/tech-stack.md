@@ -30,23 +30,21 @@ Python >=3.12, Poetry, layout `src/` (`tool.poetry.packages = [{include="kairo",
 
 Divisão: `OpenCV = pega frame / Pillow = cola + legenda`.
 
-### Seleção de história — heurística + LLM (rerank)
-**Heurística (peneira, determinística):**
-- Junta segmentos em frases (5-20 palavras), janela deslizante de 6 frases.
-- Score barato: cabe? (25-70s, 60-130 palavras) + gancho? (lista ~40 palavras: pergunta, número, contraste) + fecha? (frase final curta/conclusiva) − penalidades (buraco >3s, frase cortada, frames colados <2s).
-- Top 5 janelas. ~30 linhas, testável com `pytest`, offline.
+### Seleção de história — agente `create_agent` (find + rank)
+**Agente find (Fase 3):**
+- Input transcript `[{start,end,text}]` completo como contexto, junta/quebra segmentos em momentos com assunto completo/início-fim.
+- Tool `save_cuts` persiste candidatos em JSON (`data/outputs/cuts.json`).
+- `create_agent` LangChain + `Ollama` local default ↔ `OpenRouter` opt-in via env (decisão dono). Heurística descartada, sem fallback.
 
-**LLM (juiz, 1 call com output estruturado JSON):**
-- Recebe só as 5 janelas (~500 palavras), escolhe a melhor e ajusta as 6 legendas para caber no meme.
-- Provedores via LangChain `BaseChatModel`: `Ollama` default local ↔ `OpenRouter` opt-in. Troca por env var.
-- Sem agente no MVP. `create_agent`/LangGraph seria loop com tools sem tool para chamar: mais custo, latência e não-determinismo. `with_structured_output` resolve com 1 call.
-- Fallback automático para heurística pura se sem modelo/chave.
-- Roadmap v2: agente com tools para vídeos longos (2h), análise de energia de áudio.
+**Agente rank (Fase 4):**
+- Input `cuts.json` + transcript full, output `{ranked_ids, winner_id, subtitles[6], reason}`.
+- MVP renderiza só `winner`, `ranked_ids` permite gerar qualquer/todos depois na UI.
+- Regra legenda “5-12 palavras, sem cortar ideia”.
 
-**Rejeitado v1:** 100% LLM sem filtro (estoura contexto/custo em vídeo longo), 100% heurística sem LLM (não entende ironia/história real).
+**Rejeitado:** heurística pura (não entende ironia/história, qualidade abaixo do aceitável na validação Fase 3).
 
-### `langchain` (apenas `langchain-core` + providers)
-Uso restrito a abstração de chat model + structured output. Sem graph, sem memória, sem chain complexa no MVP.
+### `langchain` (`langchain-core` + `langchain` + `langchain-ollama` + `langchain-openai` p/ OpenRouter)
+Uso: `create_agent` + tools JSON + chat Ollama local / OpenRouter via env. Sem LangGraph full no MVP.
 
 ## Interfaces (casca fina, sem lógica)
 
