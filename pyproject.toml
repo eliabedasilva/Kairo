@@ -15,6 +15,9 @@ dependencies = [
     "typer",
     "streamlit",
     "langchain-core",
+    "langchain",
+    "langchain-ollama",
+    "langchain-openai",
 ]
 
 [tool.poetry.group.dev.dependencies]
