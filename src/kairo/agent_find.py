@@ -1,4 +1,4 @@
-"""Agente find: transcript -> cortes candidatos persistidos em JSON."""
+"""Find agent: transcript -> candidate cuts persisted as JSON."""
 
 import json
 import os
@@ -25,15 +25,15 @@ def _format_transcript(transcript: list[dict]) -> str:
 
 
 def save_cuts(cuts: list[dict], output_path: str | Path = "data/outputs/cuts.json") -> str:
-    """Valida e persiste cortes em JSON. Retorna o caminho."""
+    """Validate and persist cuts as JSON. Returns the path."""
     if not isinstance(cuts, list) or not cuts:
-        raise ValueError("cuts deve ser lista não-vazia")
+        raise ValueError("cuts must be a non-empty list")
     for c in cuts:
         for k in ("id", "start", "end", "text", "reason"):
             if k not in c:
-                raise ValueError(f"corte sem campo {k}: {c}")
+                raise ValueError(f"cut missing field {k}: {c}")
         if not (float(c["end"]) > float(c["start"]) >= 0):
-            raise ValueError(f"tempo inválido: {c}")
+            raise ValueError(f"invalid time range: {c}")
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(cuts, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -51,14 +51,14 @@ def _build_model(provider: str = "ollama"):
 
         api_key = os.getenv("OPENROUTER_API_KEY", "")
         if not api_key:
-            raise ValueError("OPENROUTER_API_KEY não definida")
+            raise ValueError("OPENROUTER_API_KEY is not set")
         model = os.getenv("KAIRO_OPENROUTER_MODEL", DEFAULT_OPENROUTER_MODEL)
         return ChatOpenAI(
             base_url="https://openrouter.ai/api/v1",
             api_key=api_key,
             model=model,
         )
-    raise ValueError(f"provider desconhecido: {provider}")
+    raise ValueError(f"unknown provider: {provider}")
 
 
 def _build_agent(model, output_path: str | Path = "data/outputs/cuts.json"):
@@ -69,7 +69,7 @@ def _build_agent(model, output_path: str | Path = "data/outputs/cuts.json"):
 
     @tool
     def save_cuts_tool(cuts: list) -> str:
-        """Persiste a lista final de cortes. cuts: array com objetos id,start,end,text,reason."""
+        """Persist the final cut list. cuts: array of id,start,end,text,reason objects."""
         if isinstance(cuts, str):
             raw = cuts.strip()
             if raw.startswith("```"):
@@ -130,9 +130,9 @@ def find_cuts(
     output_path: str | Path = "data/outputs/cuts.json",
     agent=None,
 ) -> list[dict]:
-    """Acha cortes via agente e persiste em JSON."""
+    """Find cuts via agent and persist as JSON."""
     if not transcript:
-        raise ValueError("transcript vazio")
+        raise ValueError("empty transcript")
     if agent is None:
         agent = _build_agent(_build_model(provider), output_path)
     prompt = _format_transcript(transcript)
@@ -143,6 +143,6 @@ def find_cuts(
         if p.exists():
             cuts = json.loads(p.read_text(encoding="utf-8"))
     if cuts is None:
-        raise RuntimeError("agente não retornou cortes")
+        raise RuntimeError("agent returned no cuts")
     save_cuts(cuts, output_path)
     return cuts

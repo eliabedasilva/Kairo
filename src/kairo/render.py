@@ -1,4 +1,4 @@
-"""Render da imagem-recorte 2x3 com legenda estilo meme."""
+"""Render the 2x3 image-cut with meme-style subtitles."""
 
 from PIL import Image, ImageDraw, ImageFont
 

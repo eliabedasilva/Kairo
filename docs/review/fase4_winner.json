@@ -1,0 +1,114 @@
+{
+  "details": [
+    {
+      "id": 3,
+      "reason": "Corte completo, gancho forte, escalada e fechamento claros.",
+      "subtitles": [
+        {
+          "end": 114,
+          "start": 110,
+          "text": "You fucking nuts! You wanna find out?"
+        },
+        {
+          "end": 124,
+          "start": 115,
+          "text": "No, no, Ganzo, calm down, Galma, Galma, you got balls"
+        },
+        {
+          "end": 127,
+          "start": 124,
+          "text": "I'll give you that. All right, all right."
+        },
+        {
+          "end": 129,
+          "start": 127,
+          "text": "I'll give you your money."
+        },
+        {
+          "end": 138,
+          "start": 133,
+          "text": "That crystal that your partner brought me,"
+        },
+        {
+          "end": 143,
+          "start": 138,
+          "text": "it sold faster than $10 ass in TJ."
+        }
+      ]
+    },
+    {
+      "id": 1,
+      "reason": "Boa negociação, porém falta fechamento definitivo; ainda assim contém setup e payoff.",
+      "subtitles": [
+        {
+          "end": 2,
+          "start": 0,
+          "text": "What's your meeting? Why don't you start talking?"
+        },
+        {
+          "end": 4,
+          "start": 2,
+          "text": "and tell me what you want?"
+        },
+        {
+          "end": 11,
+          "start": 6,
+          "text": "$50,000. Oh, 50 Gs? How you figure"
+        },
+        {
+          "end": 15.5,
+          "start": 13,
+          "text": "that? 35 for the pound"
+        },
+        {
+          "end": 18,
+          "start": 15,
+          "text": "of meth you stole and another 15 for"
+        },
+        {
+          "end": 21,
+          "start": 18,
+          "text": "my partner's pain and suffering."
+        }
+      ]
+    }
+  ],
+  "ranked_ids": [
+    3,
+    1
+  ],
+  "reason": "O corte id 3 é completo, com gancho contundente, escalada de tensão, pagamento e fechamento claro, atendendo 100 % dos critérios. O id 1 tem boa negociação e setup, mas carece de um fechamento definitivo, ainda assim cumpre a maioria dos requisitos.",
+  "subtitles": [
+    {
+      "end": 114,
+      "start": 110,
+      "text": "You fucking nuts! You wanna find out?"
+    },
+    {
+      "end": 124,
+      "start": 115,
+      "text": "No, no, Ganzo, calm down, Galma, Galma, you got balls"
+    },
+    {
+      "end": 127,
+      "start": 124,
+      "text": "I'll give you that. All right, all right."
+    },
+    {
+      "end": 129,
+      "start": 127,
+      "text": "I'll give you your money."
+    },
+    {
+      "end": 138,
+      "start": 133,
+      "text": "That crystal that your partner brought me,"
+    },
+    {
+      "end": 143,
+      "start": 138,
+      "text": "it sold faster than $10 ass in TJ."
+    }
+  ],
+  "winner_id": 3
+}
