@@ -28,12 +28,12 @@ def save_cuts(cuts: list[dict], output_path: str | Path = "data/outputs/cuts.jso
     """Validate and persist cuts as JSON. Returns the path."""
     if not isinstance(cuts, list) or not cuts:
         raise ValueError("cuts must be a non-empty list")
-    for c in cuts:
+    for cut in cuts:
         for k in ("id", "start", "end", "text", "reason"):
-            if k not in c:
-                raise ValueError(f"cut missing field {k}: {c}")
-        if not (float(c["end"]) > float(c["start"]) >= 0):
-            raise ValueError(f"invalid time range: {c}")
+            if k not in cut:
+                raise ValueError(f"cut missing field {k}: {cut}")
+        if not (float(cut["end"]) > float(cut["start"]) >= 0):
+            raise ValueError(f"invalid time range: {cut}")
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(cuts, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -112,8 +112,8 @@ def _extract_cuts(result) -> list[dict] | None:
         if isinstance(result.get("cuts"), list):
             return result["cuts"]
         msgs = result.get("messages", [])
-        for m in reversed(msgs if isinstance(msgs, list) else []):
-            content = getattr(m, "content", m if isinstance(m, str) else "")
+        for message in reversed(msgs if isinstance(msgs, list) else []):
+            content = getattr(message, "content", message if isinstance(message, str) else "")
             if isinstance(content, list):
                 content = " ".join(str(x) for x in content)
             if not isinstance(content, str) or not content.strip():

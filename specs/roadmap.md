@@ -43,8 +43,8 @@ Cada fase termina com um artefato demonstrável. Nada de fase gigante.
 ## Fase 5 — Pipeline + CLI
 **Objetivo:** ligar tudo em 1 comando, com escolha de corte.
 - [ ] `src/kairo/pipeline.py`: `run(video, grid=2x3, provider=ollama|openrouter, cut=winner|id|all) -> png(s)` (transcribe → agent_find → agent_rank → [escolha] → frames via OpenCV no meio da frase → render)
-- [ ] `src/kairo/frames.py`: extrai frame no `mid=(start+end)/2`, crop quadrado central
-- [ ] `cli.py` com `typer`: default mostra lista rankeada e gera `winner`; `--cut <id>` gera um específico, `--all` gera todos
+- [ ] `src/kairo/frames.py`: extrai frame no `mid=(start+end)/2`, crop quadrado com face-detect (Haar/OpenCV, sem dep nova) e fallback para crop central quando nenhum rosto for encontrado
+- [ ] `cli.py` com `typer`: default mostra lista rankeada e gera `winner`; `--cut <id>` gera um específico, `--all` gera todos; `--language` (default `pt`) e `--transcript` (reusa JSON salvo, sempre salvo em `data/outputs/`)
 - **Done:** `kairo video.mp4 -o saida.png` gera winner; `--all` gera 1 png por corte (requer Ollama local ou chave OpenRouter).
 
 ## Fase 6 — App + documentação
@@ -55,4 +55,4 @@ Cada fase termina com um artefato demonstrável. Nada de fase gigante.
 - **Done:** demo funcional permite escolher qualquer corte rankeado + README documenta entrada, saída e arquitetura. Critérios de `mission.md` marcados.
 
 ## Pós-MVP (v2, fora deste roadmap)
-- Download YouTube/TikTok, vídeos 2h com chunking, face-detect crop, batch pasta inteira, estilos de legenda, deploy Cloud com fila, métricas de viralidade.
+- Download YouTube/TikTok, vídeos 2h com chunking, batch pasta inteira, estilos de legenda, deploy Cloud com fila, métricas de viralidade.
