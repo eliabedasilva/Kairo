@@ -18,7 +18,7 @@ Python >=3.12, Poetry, layout `src/` (`tool.poetry.packages = [{include="kairo",
 **Por quê:**
 - `VideoCapture.set(timestamp)` → frame exato do meio da frase.
 - Traz ffmpeg embutido, sem pedir para instalar `ffmpeg.exe` no Windows.
-- Abre roadmap de visão (face-detect para centralizar crop).
+- Face-detect no MVP (Fase 5): Haar cascade embutido (`cv2.data.haarcascades`), sem dep nova; fallback para crop central quando nenhum rosto for encontrado.
 
 **Rejeitados:** `moviepy` (pesado/lento, feito para editar), chamar `ffmpeg` binário na mão (quebra em Windows/Cloud).
 

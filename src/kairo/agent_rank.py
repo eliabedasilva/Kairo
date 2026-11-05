@@ -21,15 +21,15 @@ DEFAULT_OPENROUTER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 def _check_subs(subs: list, ctx: str) -> None:
     if not isinstance(subs, list) or len(subs) != 6:
         raise ValueError(f"{ctx}: subtitles must have 6 items")
-    for s in subs:
+    for subtitle in subs:
         for k in ("text", "start", "end"):
-            if k not in s:
-                raise ValueError(f"{ctx}: subtitle missing {k}: {s}")
-        n = len(str(s["text"]).split())
+            if k not in subtitle:
+                raise ValueError(f"{ctx}: subtitle missing {k}: {subtitle}")
+        n = len(str(subtitle["text"]).split())
         if not 5 <= n <= 12:
-            raise ValueError(f"{ctx}: subtitle outside 5-12 words ({n}): {s['text']}")
-        if not (float(s["end"]) > float(s["start"])):
-            raise ValueError(f"{ctx}: invalid time range: {s}")
+            raise ValueError(f"{ctx}: subtitle outside 5-12 words ({n}): {subtitle['text']}")
+        if not (float(subtitle["end"]) > float(subtitle["start"])):
+            raise ValueError(f"{ctx}: invalid time range: {subtitle}")
 
 
 def save_rank(result: dict, output_path: str | Path = "docs/review/fase4_winner.json") -> str:
@@ -45,15 +45,15 @@ def save_rank(result: dict, output_path: str | Path = "docs/review/fase4_winner.
     details = result["details"]
     if not isinstance(details, list) or len(details) != len(result["ranked_ids"]):
         raise ValueError("details must cover all ranked_ids")
-    if [d.get("id") for d in details] != list(result["ranked_ids"]):
+    if [detail.get("id") for detail in details] != list(result["ranked_ids"]):
         raise ValueError("details out of ranked_ids order")
-    for d in details:
+    for detail in details:
         for k in ("id", "reason", "subtitles"):
-            if k not in d:
-                raise ValueError(f"detail missing {k}: {d}")
-        _check_subs(d["subtitles"], f"cut {d.get('id')}")
-    w = next(d for d in details if d["id"] == result["winner_id"])
-    if w["subtitles"] != result["subtitles"]:
+            if k not in detail:
+                raise ValueError(f"detail missing {k}: {detail}")
+        _check_subs(detail["subtitles"], f"cut {detail.get('id')}")
+    winner_detail = next(detail for detail in details if detail["id"] == result["winner_id"])
+    if winner_detail["subtitles"] != result["subtitles"]:
         raise ValueError("top-level subtitles diverge from winner details")
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -101,11 +101,11 @@ def _build_agent(model, output_path: str | Path = "docs/review/fase4_winner.json
 
 def _format_input(cuts: list[dict], transcript: list[dict]) -> str:
     lines = ["CANDIDATOS:"]
-    for c in cuts:
-        lines.append(f"- id={c['id']} [{c['start']}-{c['end']}] {c['text']} (why: {c.get('reason','')})")
+    for cut in cuts:
+        lines.append(f"- id={cut['id']} [{cut['start']}-{cut['end']}] {cut['text']} (why: {cut.get('reason','')})")
     lines.append("TRANSCRIPT:")
-    for s in transcript:
-        lines.append(f"[{s['start']:.1f}-{s['end']:.1f}] {s['text']}")
+    for segment in transcript:
+        lines.append(f"[{segment['start']:.1f}-{segment['end']:.1f}] {segment['text']}")
     return "\n".join(lines)
 
 
@@ -114,8 +114,8 @@ def _extract_rank(result) -> dict | None:
         if "ranked_ids" in result and "details" in result:
             return result
         msgs = result.get("messages", [])
-        for m in reversed(msgs if isinstance(msgs, list) else []):
-            content = getattr(m, "content", m if isinstance(m, str) else "")
+        for message in reversed(msgs if isinstance(msgs, list) else []):
+            content = getattr(message, "content", message if isinstance(message, str) else "")
             if isinstance(content, list):
                 content = " ".join(str(x) for x in content)
             if not isinstance(content, str) or not content.strip():
