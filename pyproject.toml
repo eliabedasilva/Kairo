@@ -18,11 +18,18 @@ dependencies = [
     "langchain",
     "langchain-ollama",
     "langchain-openai",
+    "fastapi",
+    "uvicorn",
+    "python-dotenv",
 ]
+
+[project.scripts]
+kairo-web = "kairo.api:main"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "*"
 ruff = "*"
+httpx = "*"
 
 [tool.poetry]
 packages = [{include = "kairo", from = "src"}]
