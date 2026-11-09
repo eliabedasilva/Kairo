@@ -1,108 +1,108 @@
 # Kairo — Roadmap
 
-## Direção
+## Direction
 
-Kairo será um web app local, com front-end e back-end próprios, pensado para uma pessoa usar localmente. A interface terá dois fluxos para gerar imagens-cortes:
+Kairo will be a local web app with its own front-end and back-end, designed for one person to use locally. The interface will provide two flows for generating image cuts:
 
-1. **Guiado por chat:** o usuário conversa com um time de agents Agno sobre a transcrição, os cortes e o ranking, e orienta quais cortes quer gerar.
-2. **Geração direta:** o usuário escolhe o vídeo e o idioma, inicia o processamento, acompanha as etapas e acessa as imagens geradas para baixar.
+1. **Chat-guided:** the user talks with an Agno agent team about the transcript, cuts, and ranking, and guides which cuts should be generated.
+2. **Direct generation:** the user selects a video and its language, starts processing, follows its stages, and accesses the generated images to download them.
 
-O time Agno está confirmado inicialmente para o fluxo de chat. A estratégia de agents no fluxo direto será definida depois que os agents estiverem especificados e validados. As implementações atuais de `agent_find` e `agent_rank` são uma base experimental, não uma solução de qualidade aceita: seu retrabalho está previsto antes da implementação do time. A abordagem técnica e os novos critérios de qualidade serão definidos no plano dessa fase.
+The Agno team is currently confirmed for the chat flow. The agent strategy for direct generation will be decided after the agents have been specified and validated. The current `agent_find` and `agent_rank` implementations are experimental foundations, not accepted-quality solutions: reworking them is planned before implementing the team. The technical approach and new quality criteria will be defined in that phase's plan.
 
-As fases 0–5 registram a fundação já construída. As fases seguintes substituem o antigo plano de demo Streamlit. Cada fase deve terminar com um artefato demonstrável, sem antecipar detalhes que pertencem ao plano da fase.
+Phases 0–5 record the foundation already built. The following phases replace the former Streamlit demo plan. Each phase should end with a demonstrable artifact, without pre-empting details that belong in that phase's plan.
 
-## Fase 0 — Setup base
-**Objetivo:** repo clonável roda teste em 3 comandos.
-- [x] `pyproject.toml` com deps: `faster-whisper`, `numpy`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`, `ruff`
-- [x] `pytest` verde com smoke test em `src/kairo/`
-- [x] pastas `data/videos/`, `data/transcripts/`, `data/outputs/` (ignoradas) + `docs/` para saídas
-- **Done:** `poetry install && pytest` passa em Windows limpo.
+## Phase 0 — Base Setup
+**Goal:** a fresh clone runs the tests in three commands.
+- [x] `pyproject.toml` with dependencies: `faster-whisper`, `numpy`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`, `ruff`
+- [x] `pytest` passes with a smoke test in `src/kairo/`
+- [x] ignored `data/videos/`, `data/transcripts/`, and `data/outputs/` folders + `docs/` for outputs
+- **Done:** `poetry install && pytest` passes on a clean Windows setup.
 
-## Fase 1 — Render fake 2x3
-**Objetivo:** definir o layout da imagem-recorte.
-- [x] `src/kairo/render.py`: `render_grid(frames, subtitles, width=1080, height=1620, subtitle_color="yellow") -> Image`, grade 2x3 colada e legenda com contorno preto
-- [x] script fake com 6 cores + 6 frases da referência → `docs/mockups/v1_render_fake.png`
-- [x] validação visual aprovada
-- **Done:** imagem fake aprovada, sem vídeo ou modelo.
+## Phase 1 — Fake 2x3 Render
+**Goal:** define the image-cut layout.
+- [x] `src/kairo/render.py`: `render_grid(frames, subtitles, width=1080, height=1620, subtitle_color="yellow") -> Image`, a seamless 2x3 grid with outlined captions
+- [x] fake script with six colors + six reference phrases → `docs/mockups/v1_render_fake.png`
+- [x] visual review approved
+- **Done:** fake image approved, with no video or model.
 
-## Fase 2 — Transcrição
-**Objetivo:** áudio → segmentos com tempo.
-- [x] `src/kairo/transcribe.py` via `faster-whisper`
-- [x] teste com mock do modelo, sem baixar pesos no CI
-- [x] transcrição de vídeos reais salva em JSON
-- **Done:** transcrição retorna segmentos com `start`, `end` e `text`.
+## Phase 2 — Transcription
+**Goal:** audio → timestamped segments.
+- [x] `src/kairo/transcribe.py` using `faster-whisper`
+- [x] model-mocked test, with no model downloads in CI
+- [x] real-video transcripts saved as JSON
+- **Done:** transcription returns segments with `start`, `end`, and `text`.
 
-## Fase 3 — Agent find
-**Objetivo:** transcrição → cortes candidatos.
-- [x] `src/kairo/agent_find.py`: produz candidatos com `id`, tempos, texto e razão
-- [x] integração com os providers então selecionados e persistência dos cortes
-- [x] validação com transcrições reais e teste com agent fake
-- **Done:** primeira versão executada em vídeos reais. Isso não valida a qualidade da implementação atual, que será retrabalhada na Fase 7.
+## Phase 3 — Find Agent
+**Goal:** transcript → candidate cuts.
+- [x] `src/kairo/agent_find.py`: produces candidates with `id`, timestamps, text, and reason
+- [x] integration with the selected providers and candidate persistence
+- [x] validation with real transcripts and a fake-agent test
+- **Done:** the first version ran on real videos. This does not validate the current implementation's quality; it will be reworked in Phase 7.
 
-## Fase 4 — Agent rank
-**Objetivo:** candidatos → ranking e sugestão de legendas.
-- [x] `src/kairo/agent_rank.py`: ordena os cortes e fornece winner, razão e seis legendas
-- [x] teste com agent fake e validação com dados reais
-- **Done:** primeira versão executada com dados reais e saída compatível com o render. A qualidade da implementação atual será reavaliada e retrabalhada na Fase 7.
+## Phase 4 — Rank Agent
+**Goal:** candidates → ranking and suggested captions.
+- [x] `src/kairo/agent_rank.py`: ranks cuts and provides a winner, reason, and six captions
+- [x] fake-agent test and validation with real data
+- **Done:** the first version ran with real data and produced output compatible with the renderer. The current implementation's quality will be reassessed and reworked in Phase 7.
 
-## Fase 5 — Pipeline + CLI
-**Objetivo:** ligar transcrição, seleção, extração de frames e render.
-- [x] `src/kairo/pipeline.py`: executa o fluxo e permite escolher um ou mais cortes
-- [x] `src/kairo/frames.py`: seleção de frame por janela/score e crop para a grade
-- [x] `cli.py` com `typer` e opções para idioma, corte e transcript
-- [x] testes do pipeline e frames com dados fakes
-- [x] validação do resultado em vídeo real
-- **Done:** pipeline e CLI funcionais, servindo como base para os fluxos do app.
+## Phase 5 — Pipeline + CLI
+**Goal:** connect transcription, selection, frame extraction, and rendering.
+- [x] `src/kairo/pipeline.py`: runs the flow and allows selecting one or more cuts
+- [x] `src/kairo/frames.py`: frame selection by window/score and crop for the grid
+- [x] `cli.py` with `typer` and options for language, cut, and transcript
+- [x] pipeline and frame tests with fake data
+- [x] real-video output validation
+- **Done:** the pipeline and CLI work and provide a foundation for the app flows.
 
-## Fase 6 — Especificação e fundação do app local
-**Objetivo:** alinhar as specs ao novo produto e estabelecer a base técnica local.
-- [ ] atualizar `mission.md` e `tech-stack.md` para refletir o web app local e seus dois fluxos
-- [ ] definir arquitetura e tecnologias de front-end e back-end, sem assumir a stack atual
-- [ ] definir armazenamento local seguro para API keys e configuração dos providers
-- [ ] definir contratos compartilhados para execução, etapas/progresso, resultados e interação com o back-end
-- [ ] decidir o papel do CLI existente no produto replanejado
-- **Done:** specs alinhadas e esqueleto local front-end/back-end inicia em ambiente limpo.
+## Phase 6 — Local App Specification and Foundation
+**Goal:** align the specs with the new product and establish the local technical foundation.
+- [x] update `mission.md` and `tech-stack.md` to reflect the local web app and its two flows
+- [x] define the front-end/back-end architecture and technologies without assuming the current stack
+- [x] define local API key configuration and provider setup
+- [x] define shared contracts for execution, stages/progress, results, and back-end interaction
+- [x] decide the role of the existing CLI in the replanned product
+- **Done:** specs are aligned and the local front-end/back-end skeleton starts in a clean environment.
 
-## Fase 7 — Retrabalho dos agents existentes
-**Objetivo:** substituir as implementações insatisfatórias de find e rank por agents adequados à nova versão.
-- [ ] diagnosticar os problemas de `agent_find` e `agent_rank` atuais e definir critérios de qualidade no plano desta fase
-- [ ] definir no plano a abordagem de implementação, incluindo o framework dos agents e seus contratos
-- [ ] retrabalhar ou substituir find e rank de acordo com o diagnóstico, sem considerar o comportamento legado como requisito
-- [ ] cobrir os comportamentos com testes usando doubles/fakes e validar a qualidade com providers reais
-- **Done:** as capacidades de find e rank foram refeitas e validadas segundo os critérios definidos nesta fase, prontas para serem avaliadas na composição do time.
+## Phase 7 — Rework Existing Agents
+**Goal:** replace the unsatisfactory find and rank implementations with agents suitable for the new version.
+- [ ] diagnose the problems with the current `agent_find` and `agent_rank`, and define quality criteria in this phase's plan
+- [ ] define the implementation approach, including the agent framework and contracts, in this phase's plan
+- [ ] rework or replace find and rank according to the diagnosis, without treating legacy behavior as a requirement
+- [ ] cover behavior with tests using doubles/fakes and validate quality with real providers
+- **Done:** find and rank have been reworked and validated against this phase's criteria, ready to be evaluated as part of the team.
 
-## Fase 8 — Time de agents para o fluxo de chat
-**Objetivo:** compor e validar a equipe Agno sobre as capacidades de agents retrabalhadas.
-- [ ] definir os papéis, responsabilidades, ferramentas e contexto dos agents no plano desta fase
-- [ ] implementar o time Agno independentemente da interface
-- [ ] validar os comportamentos com doubles/fakes, sem chamadas a modelos nos testes automatizados
-- [ ] validar o fluxo com provider real antes de integrá-lo à interface
-- **Done:** o back-end consegue conduzir uma interação guiada e devolver estado/resultados que a interface poderá apresentar.
+## Phase 8 — Agent Team for the Chat Flow
+**Goal:** compose and validate the Agno team using the reworked agent capabilities.
+- [ ] define agent roles, responsibilities, tools, and context in this phase's plan
+- [ ] implement the Agno team independently of the interface
+- [ ] validate behavior with doubles/fakes, without model calls in automated tests
+- [ ] validate the flow with a real provider before integrating it into the interface
+- **Done:** the back-end can conduct a guided interaction and return state/results for the interface to present.
 
-## Fase 9 — Fluxo guiado por chat
-**Objetivo:** permitir que o usuário converse com o time de agents e oriente a geração.
-- [ ] interface de chat acessível pela navegação principal
-- [ ] permitir discutir transcrição, cortes e ranking e orientar quais cortes serão gerados
-- [ ] apresentar respostas e resultados do fluxo ao usuário
-- **Done:** usuário consegue orientar uma execução pelo chat e acessar as imagens-cortes resultantes.
+## Phase 9 — Chat-Guided Flow
+**Goal:** let the user talk with the agent team and guide generation.
+- [ ] provide a chat interface accessible from the main navigation
+- [ ] allow discussion of the transcript, cuts, and ranking, and guidance on which cuts to generate
+- [ ] present responses and flow results to the user
+- **Done:** the user can guide a run through chat and access its resulting image cuts.
 
-## Fase 10 — Fluxo de geração direta
-**Objetivo:** gerar imagens-cortes sem orientar o processo por chat.
-- [ ] selecionar vídeo e idioma e iniciar a geração
-- [ ] apresentar feedback do andamento e da etapa atual durante o processamento
-- [ ] decidir nesta fase como os agents validados serão usados neste fluxo; não assumir que ele precisa de um time
-- [ ] apresentar imagens geradas e permitir baixá-las
-- **Done:** usuário consegue iniciar a geração direta, acompanhar o fluxo e baixar os resultados.
+## Phase 10 — Direct Generation Flow
+**Goal:** generate image cuts without guiding the process through chat.
+- [ ] select a video and language and start generation
+- [ ] show progress feedback and the current processing stage
+- [ ] decide in this phase how validated agents will be used in this flow; do not assume it needs a team
+- [ ] show generated images and allow the user to download them
+- **Done:** the user can start direct generation, follow its progress, and download the results.
 
-## Fase 11 — Qualidade geral e entrega local
-**Objetivo:** tornar a experiência completa, clara e fácil de executar localmente.
-- [ ] completar estados de carregamento, progresso, sucesso, vazio e erro dos dois fluxos
-- [ ] validar os caminhos principais com testes automatizados e execução local limpa
-- [ ] atualizar README com instalação, configuração local, uso dos fluxos, armazenamento de API keys, arquitetura e limitações
-- [ ] incluir exemplos demonstráveis sem vídeo pesado ou segredo no repositório
-- **Done:** uma pessoa consegue instalar, configurar e usar ambos os fluxos localmente com documentação clara.
+## Phase 11 — Overall Quality and Local Delivery
+**Goal:** make the experience complete, clear, and easy to run locally.
+- [ ] complete loading, progress, success, empty, and error states for both flows
+- [ ] validate the main paths with automated tests and a clean local run
+- [ ] update the README with installation, local configuration, flow usage, API key storage, architecture, and limitations
+- [ ] include demonstrable examples without large video files or secrets in the repository
+- **Done:** one person can install, configure, and use both flows locally with clear documentation.
 
-## Fora deste roadmap
-- Deploy cloud multiusuário, autenticação, filas distribuídas e requisitos de escala
-- Download direto de YouTube/TikTok, processamento de vídeos de horas e batch de pastas
-- Editor visual avançado e estilos adicionais de imagem além do escopo definido nas fases
+## Outside This Roadmap
+- Multi-user cloud deployment, authentication, distributed queues, and scale requirements
+- Direct YouTube/TikTok downloads, processing videos that are hours long, and folder batch processing
+- Advanced visual editor and additional image styles beyond the scope defined in the phases

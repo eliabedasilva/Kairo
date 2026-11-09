@@ -1,76 +1,61 @@
 # Kairo — Tech Stack
 
-Python >=3.12, Poetry, layout `src/` (`tool.poetry.packages = [{include="kairo", from="src"}]`).
+## Runtime and Core
 
-## Core
+- Python >=3.12, Poetry, `src/` layout (`tool.poetry.packages = [{include="kairo", from="src"}]`).
+- Development target: Windows + CPU. No GPU is required.
 
-### `faster-whisper` — transcrição com timestamps
-**Por quê:** reimplementação do Whisper com CTranslate2, 3-4x mais rápida que `openai-whisper`, roda em CPU com `int8`.
-- 100% local, sem API key, sem custo por minuto, sem envio de dados para terceiros.
-- Retorna `segments: {start, end, text}` direto, base para quebrar em 6 falas e extrair frames.
-- `pip install`, reproduzível no Windows e no Streamlit Cloud.
+### `faster-whisper` — timestamped transcription
+**Why:** a Whisper reimplementation using CTranslate2, 3–4x faster than `openai-whisper` and runs on CPU with `int8`.
+- 100% local, with no API key, per-minute cost, or data sent to third parties.
+- Directly returns `segments: {start, end, text}`, the basis for selecting utterances and extracting frames.
 
-**Rejeitados:** `openai-whisper` original (lento em CPU), `whisper.cpp` (rápido, mas build C++ complica setup), Whisper API / AssemblyAI (custo recorrente + chave + internet).
+**Rejected:** original `openai-whisper` (slow on CPU), `whisper.cpp` (fast, but its C++ build complicates setup), Whisper API / AssemblyAI (recurring cost, API key, and internet required).
 
-**Trade-off:** modelo `small/base` rápido mas erra gíria/nomes. `medium` acerta mais, pesa ~1GB. MVP trava `small` com flag para trocar.
+**Trade-off:** `small/base` models are fast but can miss slang and names. `medium` is more accurate and weighs about 1 GB. The current pipeline uses `small` with a flag to change it.
 
-### `opencv-python` — extração de frames (olhos)
-**Por quê:**
-- `VideoCapture.set(timestamp)` → frame exato do meio da frase.
-- Traz ffmpeg embutido, sem pedir para instalar `ffmpeg.exe` no Windows.
-- Face-detect no MVP (Fase 5): Haar cascade embutido (`cv2.data.haarcascades`), sem dep nova; fallback para crop central quando nenhum rosto for encontrado.
+### `opencv-python` — frame extraction
+- `VideoCapture.set(timestamp)` → retrieve a frame at a video timestamp.
+- Includes ffmpeg, so installing `ffmpeg.exe` separately on Windows is unnecessary.
+- The existing frame pipeline uses a built-in Haar cascade (`cv2.data.haarcascades`) and a center-crop fallback when no face is found.
+- `moviepy` and manually invoking the `ffmpeg` binary were rejected for the current core (weight/complexity and Windows portability, respectively).
 
-**Rejeitados:** `moviepy` (pesado/lento, feito para editar), chamar `ffmpeg` binário na mão (quebra em Windows/Cloud).
+### `Pillow` — image assembly and captions
+- Pixel-perfect 1080x1620 2x3 grid, joined with no gaps.
+- Meme captions require `draw.text(..., stroke_width, stroke_fill)` plus centered wrapping.
+- Division of responsibilities: `OpenCV = captures frames / Pillow = assembles + captions`.
 
-### `Pillow` — montagem + legenda (mão)
-**Por quê:**
-- Grade 2x3 1080x1620 pixel-perfect, colada sem gaps.
-- Legenda meme exige `draw.text(..., stroke_width, stroke_fill)` + wrap centralizado. OpenCV usa fonte Hershey, fica amador.
-- Leve, mesma API no Windows e Cloud.
+## Local Web App (approved)
 
-Divisão: `OpenCV = pega frame / Pillow = cola + legenda`.
+- **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js.
+- **Back-end:** FastAPI in the thin adapter `src/kairo/api.py`, reusing the existing Python core; Uvicorn serves the ASGI app.
+- **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser. The existing video CLI remains unchanged.
+- **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
+- **Direct-generation jobs:** `POST /api/jobs` accepts a video and language and returns a job ID; the front-end polls for status. Progress includes the current stage and elapsed time, with approximate remaining time only when reasonably available (no fabricated percentage). Results include a local URL per image for preview/download. Job state is in memory, while generated files remain in `data/outputs/`; there is no in-app history or recovery after restart.
+- **Provider configuration:** approved runtime dependency `python-dotenv`, using `load_dotenv` to load a project-root `.env` file. `.env` is ignored by Git and `.env.example` contains placeholders. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs.
+- Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
-### Seleção de história — agente `create_agent` (find + rank)
-**Agente find (Fase 3):**
-- Input transcript `[{start,end,text}]` completo como contexto, junta/quebra segmentos em momentos com assunto completo/início-fim.
-- Tool `save_cuts` persiste candidatos em JSON (`data/outputs/cuts.json`).
-- `create_agent` LangChain + `Ollama` local default ↔ `OpenRouter` opt-in via env (decisão dono). Heurística descartada, sem fallback.
+## Agent Frameworks and Providers
 
-**Agente rank (Fase 4):**
-- Input `cuts.json` + transcript full, output `{ranked_ids, winner_id, subtitles[6], reason}`.
-- MVP renderiza só `winner`, `ranked_ids` permite gerar qualquer/todos depois na UI.
-- Regra legenda “5-12 palavras, sem cortar ideia”.
+- The current `agent_find` and `agent_rank` implementations are experimental and are not accepted as the target-quality solution. Phase 7 will define their new implementation approach and quality criteria.
+- An Agno agent team is confirmed for the chat-guided flow in Phase 8. Roles, tools, and team design belong to that phase's plan.
+- The agent strategy for direct generation remains open until the agents have been specified and validated; decide it in Phase 10.
+- The existing prototype uses LangChain with Ollama and OpenRouter. These implementation details are not commitments for the reworked agents.
 
-**Rejeitado:** heurística pura (não entende ironia/história, qualidade abaixo do aceitável na validação Fase 3).
+## CLI
 
-### `langchain` (`langchain-core` + `langchain` + `langchain-ollama` + `langchain-openai` p/ OpenRouter)
-Uso: `create_agent` + tools JSON + chat Ollama local / OpenRouter via env. Sem LangGraph full no MVP.
+- `typer` remains as a technical/advanced interface, not the primary product experience.
+- Existing command shape: `kairo video.mp4 -o saida.png --grid 2x3 --provider ollama|openrouter|off`.
+- Type hints generate `--help` automatically. `argparse` and direct `click` usage were previously rejected in favor of Typer.
 
-## Interfaces (casca fina, sem lógica)
+## Quality
 
-### `typer` — CLI
-- `kairo video.mp4 -o saida.png --grid 2x3 --provider ollama|openrouter|off`
-- Type hints geram `--help` sozinho. Moderno vs `argparse` verboso.
-- Rejeitados: `argparse` (datado), `click` (bom, mas Typer é sucessor com menos boilerplate).
+- `pytest` for the Python core, with fake fixtures and no model downloads/calls in automated tests.
+- `ruff` for Python linting.
+- Vitest + React Testing Library with jsdom for initial front-end component/interaction tests; consider browser end-to-end tests when the user flows are implemented.
+- `httpx` as a development dependency for testing FastAPI endpoints.
 
-### `streamlit` — demo `app.py`
-- Escolhido sobre `gradio` por suportar layout de produto: sidebar (upload, estilo legenda), preview dos 6 quadros, download, galeria de exemplos.
-- Regra: `app.py` e `cli.py` só chamam `kairo.pipeline.run()`. Zero regra de negócio na UI.
+## Local Runtime
 
-## Qualidade
-- `pytest` no core (transcribe/select/frames/render com fixtures fakes, sem baixar modelo no teste).
-- Formatação/lint padrão (ruff/black a definir).
-- Estrutura alvo:
-  ```
-  src/kairo/transcribe.py
-  src/kairo/select.py      # heuristica + rerank LLM
-  src/kairo/frames.py
-  src/kairo/render.py
-  src/kairo/pipeline.py    # orquestra
-  cli.py / app.py          # cascas
-  ```
-
-## Deploy / runtime
-- Dev: Windows + CPU. Sem GPU obrigatória.
-- Demo: Streamlit Cloud / HF Spaces (com secrets para OpenRouter, Ollama desabilitado no Cloud → fallback heurística).
-- Sem Docker no MVP, sem banco, sem fila.
+- The built front-end is served by the local FastAPI back-end; one documented command launches the app and opens the browser.
+- No Docker, cloud hosting, database, or distributed queue is planned for the local MVP.
