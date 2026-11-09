@@ -37,10 +37,12 @@
 
 ## Agent Frameworks and Providers
 
-- The current `agent_find` and `agent_rank` implementations are experimental and are not accepted as the target-quality solution. Phase 7 will define their new implementation approach and quality criteria.
-- An Agno agent team is confirmed for the chat-guided flow in Phase 8. Roles, tools, and team design belong to that phase's plan.
+- Agno is the agent framework for `agent_find`, `agent_rank`, and the Phase 8 chat team.
+- Agents return Pydantic structured outputs; code validates contracts, derives transcript text/timestamps, and persists results. Persistence is not delegated to agent tools.
+- Providers: Ollama is the default (local or cloud models) and OpenRouter is opt-in via `OPENROUTER_API_KEY`. Model ids are configurable through environment variables.
+- Phase 7 defines the find/rank contracts and quality criteria; Phase 8 defines the team roles, tools, and context.
 - The agent strategy for direct generation remains open until the agents have been specified and validated; decide it in Phase 10.
-- The existing prototype uses LangChain with Ollama and OpenRouter. These implementation details are not commitments for the reworked agents.
+- The legacy LangChain prototype was removed in Phase 7 and is not a dependency or reference for the reworked agents.
 
 ## CLI
 

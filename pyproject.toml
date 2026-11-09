@@ -6,7 +6,7 @@ authors = [
     {name = "eliabedasilva",email = "santosdasilvaeliabe@gmail.com"}
 ]
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.12,<4"
 dependencies = [
     "faster-whisper",
     "numpy",
@@ -21,6 +21,7 @@ dependencies = [
     "fastapi",
     "uvicorn",
     "python-dotenv",
+    "agno (>=3.1.12,<4.0.0)",
 ]
 
 [project.scripts]
