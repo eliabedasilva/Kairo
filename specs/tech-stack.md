@@ -37,12 +37,12 @@
 
 ## Agent Frameworks and Providers
 
-- Agno is the agent framework for `agent_find`, `agent_rank`, and the Phase 8 chat team.
+- Agno is the agent framework for the four specialized agents (transcript quality control and correction, `agent_find`, `agent_rank`, and `panels`) and the Phase 11 agent team.
 - Agents return Pydantic structured outputs; code validates contracts, derives transcript text/timestamps, and persists results. Persistence is not delegated to agent tools.
-- Providers: Ollama is the default (local or cloud models) and OpenRouter is opt-in via `OPENROUTER_API_KEY`. Model ids are configurable through environment variables.
-- Phase 7 defines the find/rank contracts and quality criteria; Phase 8 defines the team roles, tools, and context.
-- The agent strategy for direct generation remains open until the agents have been specified and validated; decide it in Phase 10.
-- The legacy LangChain prototype was removed in Phase 7 and is not a dependency or reference for the reworked agents.
+- Providers: Ollama is the default (local or cloud models) and OpenRouter/Groq are opt-in via environment variables. Model ids are configurable through environment variables.
+- Phases 7–10 define the individual agent contracts and quality criteria (transcript QC/correction in Phase 7, find in Phase 8, rank in Phase 9, and panels in Phase 10); Phase 11 defines the team coordination, roles, tools, and shared context.
+- The Agno agent team powers both the chat-guided flow (Phase 12) and the direct-generation flow (Phase 13).
+- The legacy LangChain prototype was removed and is not a dependency or reference for the reworked agents.
 
 ## CLI
 
