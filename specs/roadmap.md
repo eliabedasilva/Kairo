@@ -7,7 +7,7 @@ Kairo will be a local web app with its own front-end and back-end, designed for 
 1. **Chat-guided:** the user talks with an Agno agent team about the transcript, cuts, and ranking, and guides which cuts should be generated.
 2. **Direct generation:** the user selects a video and its language, starts processing, follows its stages, and accesses the generated images to download them.
 
-The Agno team is currently confirmed for the chat flow. The agent strategy for direct generation will be decided after the agents have been specified and validated. The current `agent_find` and `agent_rank` implementations are experimental foundations, not accepted-quality solutions: reworking them is planned before implementing the team. The technical approach and new quality criteria will be defined in that phase's plan.
+The Agno agent team will power both flows—chat-guided and direct generation—to deliver the expected output quality. Before composing the team, four specialized agents will be built or reworked in dedicated phases: transcript quality control and correction, cut discovery (`find`), cut ranking (`rank`), and 6-panel selection (`panels`). The earlier `agent_find`, `agent_rank`, and experimental Phase 7 implementations serve only as foundations and will be reworked and validated one agent per phase.
 
 Phases 0–5 record the foundation already built. The following phases replace the former Streamlit demo plan. Each phase should end with a demonstrable artifact, without pre-empting details that belong in that phase's plan.
 
@@ -37,13 +37,13 @@ Phases 0–5 record the foundation already built. The following phases replace t
 - [x] `src/kairo/agent_find.py`: produces candidates with `id`, timestamps, text, and reason
 - [x] integration with the selected providers and candidate persistence
 - [x] validation with real transcripts and a fake-agent test
-- **Done:** the first version ran on real videos. This does not validate the current implementation's quality; it will be reworked in Phase 7.
+- **Done:** the first version ran on real videos. This does not validate the current implementation's quality; it will be reworked in Phase 8.
 
 ## Phase 4 — Rank Agent
 **Goal:** candidates → ranking and suggested captions.
 - [x] `src/kairo/agent_rank.py`: ranks cuts and provides a winner, reason, and six captions
 - [x] fake-agent test and validation with real data
-- **Done:** the first version ran with real data and produced output compatible with the renderer. The current implementation's quality will be reassessed and reworked in Phase 7.
+- **Done:** the first version ran with real data and produced output compatible with the renderer. The current implementation's quality will be reassessed and reworked in Phase 9.
 
 ## Phase 5 — Pipeline + CLI
 **Goal:** connect transcription, selection, frame extraction, and rendering.
@@ -63,38 +63,57 @@ Phases 0–5 record the foundation already built. The following phases replace t
 - [x] decide the role of the existing CLI in the replanned product
 - **Done:** specs are aligned and the local front-end/back-end skeleton starts in a clean environment.
 
-## Phase 7 — Rework Existing Agents
-**Goal:** replace the unsatisfactory find and rank implementations with agents suitable for the new version.
-- [ ] diagnose the problems with the current `agent_find` and `agent_rank`, and define quality criteria in this phase's plan
-- [ ] define the implementation approach, including the agent framework and contracts, in this phase's plan
-- [ ] rework or replace find and rank according to the diagnosis, without treating legacy behavior as a requirement
-- [ ] cover behavior with tests using doubles/fakes and validate quality with real providers
-- **Done:** find and rank have been reworked and validated against this phase's criteria, ready to be evaluated as part of the team.
+## Phase 7 — Transcript Quality Control and Correction Agent
+**Goal:** review and correct raw transcription output before downstream agents process it.
+- [ ] define the quality criteria, scope of corrections, and contracts in this phase's plan
+- [ ] implement the transcript quality control and correction agent
+- [ ] validate behavior with fake tests and real transcripts
+- **Done:** raw transcripts are reviewed and corrected according to this phase's criteria while preserving segment alignment for downstream steps.
 
-## Phase 8 — Agent Team for the Chat Flow
-**Goal:** compose and validate the Agno team using the reworked agent capabilities.
-- [ ] define agent roles, responsibilities, tools, and context in this phase's plan
+## Phase 8 — Find Agent Rework
+**Goal:** rework the cut discovery agent to identify coherent story cuts from the transcript.
+- [ ] define the diagnosis, quality criteria, and contracts in this phase's plan
+- [ ] rework `agent_find` according to this phase's plan
+- [ ] validate behavior with fake tests and real transcripts
+- **Done:** `agent_find` reliably produces candidate cuts that meet this phase's quality criteria.
+
+## Phase 9 — Rank Agent Rework
+**Goal:** rework the ranking agent to evaluate and order candidate cuts.
+- [ ] define the ranking criteria and contracts in this phase's plan
+- [ ] rework `agent_rank` according to this phase's plan
+- [ ] validate behavior with fake tests and real candidate cuts
+- **Done:** `agent_rank` evaluates and orders cuts consistently against this phase's criteria.
+
+## Phase 10 — Panels Agent
+**Goal:** build the agent responsible for turning a selected cut into the six 2x3 grid panels and captions.
+- [ ] define the panel selection criteria, caption rules, and contracts in this phase's plan
+- [ ] implement and refine the panels agent according to this phase's plan
+- [ ] validate behavior with fake tests and real cuts
+- **Done:** the panels agent produces six timestamped panels with captions ready for rendering.
+
+## Phase 11 — Agent Team
+**Goal:** compose and validate the Agno agent team using the four validated agents to power both product flows.
+- [ ] define team coordination, roles, tools, and shared context for both chat-guided and direct generation flows in this phase's plan
 - [ ] implement the Agno team independently of the interface
 - [ ] validate behavior with doubles/fakes, without model calls in automated tests
-- [ ] validate the flow with a real provider before integrating it into the interface
-- **Done:** the back-end can conduct a guided interaction and return state/results for the interface to present.
+- [ ] validate both guided and autonomous execution with a real provider before integrating into the interface
+- **Done:** the back-end can run the agent team in both chat-guided and direct-generation modes and return state/results for the interface.
 
-## Phase 9 — Chat-Guided Flow
+## Phase 12 — Chat-Guided Flow
 **Goal:** let the user talk with the agent team and guide generation.
 - [ ] provide a chat interface accessible from the main navigation
-- [ ] allow discussion of the transcript, cuts, and ranking, and guidance on which cuts to generate
+- [ ] allow discussion of the transcript, cuts, ranking, and panels, and guidance on which cuts to generate
 - [ ] present responses and flow results to the user
 - **Done:** the user can guide a run through chat and access its resulting image cuts.
 
-## Phase 10 — Direct Generation Flow
-**Goal:** generate image cuts without guiding the process through chat.
-- [ ] select a video and language and start generation
+## Phase 13 — Direct Generation Flow
+**Goal:** generate image cuts using the agent team without manual chat guidance.
+- [ ] select a video and language and start generation powered by the agent team
 - [ ] show progress feedback and the current processing stage
-- [ ] decide in this phase how validated agents will be used in this flow; do not assume it needs a team
 - [ ] show generated images and allow the user to download them
 - **Done:** the user can start direct generation, follow its progress, and download the results.
 
-## Phase 11 — Overall Quality and Local Delivery
+## Phase 14 — Overall Quality and Local Delivery
 **Goal:** make the experience complete, clear, and easy to run locally.
 - [ ] complete loading, progress, success, empty, and error states for both flows
 - [ ] validate the main paths with automated tests and a clean local run
