@@ -1,25 +1,25 @@
-# Phase 0 — Setup base
+# Phase 0 — Base Setup
 
 ## Goal
-Repo clonável roda `pytest` em 3 comandos. Done do roadmap Fase 0.
+A cloned repo runs `pytest` in 3 commands. Done for roadmap Phase 0.
 
-## Contexto
-- Ver `specs/mission.md` (escopo MVP) e `specs/tech-stack.md` (deps travadas).
-- Base atual: `pyproject.toml` vazio, `src/kairo/__init__.py` vazio, `specs/` com constituição.
+## Context
+- See `specs/mission.md` (MVP scope) and `specs/tech-stack.md` (locked dependencies).
+- Current baseline: empty `pyproject.toml`, empty `src/kairo/__init__.py`, `specs/` with the project constitution.
 
 ## Tasks
-- [x] 1. **Deps no pyproject** — adicionar `faster-whisper`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`. Toca: `pyproject.toml`.
-- [x] 2. **Smoke test** — criar `src/kairo/__init__.py` com `__version__` + `tests/test_smoke.py` que importa pacote. Toca: `src/kairo/__init__.py`, `tests/test_smoke.py`.
-- [x] 3. **Pastas de trabalho** — criar `examples/videos/.gitkeep`, `examples/transcripts/.gitkeep`, `docs/review/.gitkeep`. Toca: `examples/`, `docs/`.
-- [x] 4. **Sanidade Windows** — `poetry install && pytest` passa local.
+- [x] 1. **Dependencies in pyproject** — add `faster-whisper`, `opencv-python`, `Pillow`, `typer`, `streamlit`, `langchain-core`, `pytest`. Touches: `pyproject.toml`.
+- [x] 2. **Smoke test** — create `src/kairo/__init__.py` with `__version__` + `tests/test_smoke.py` that imports the package. Touches: `src/kairo/__init__.py`, `tests/test_smoke.py`.
+- [x] 3. **Working directories** — create `examples/videos/.gitkeep`, `examples/transcripts/.gitkeep`, `docs/review/.gitkeep`. Touches: `examples/`, `docs/`.
+- [x] 4. **Windows sanity check** — `poetry install && pytest` passes locally.
 
-## Validar
+## Validate
 - `poetry install`
-- `pytest -q` → verde
+- `pytest -q` → green
 - `python -c "import kairo; print(kairo.__version__)"`
 
-## Fora de escopo
-- Baixar modelo Whisper, código de render/transcribe, Streamlit, CI.
+## Out of scope
+- Downloading the Whisper model, render/transcribe code, Streamlit, CI.
 
-## Dúvidas
-- Nenhuma. Linter: `ruff` (decidido).
+## Open questions
+- None. Linter: `ruff` (decided).

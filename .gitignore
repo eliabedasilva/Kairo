@@ -33,6 +33,9 @@ out/
 dist/
 data/
 
+# Experimentos locais
+experiments/
+
 # Modelos locais
 models/
 *.bin

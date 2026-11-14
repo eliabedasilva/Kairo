@@ -34,7 +34,7 @@ def _decode_16k_mono(path: str | Path) -> np.ndarray:
 
 def transcribe(
     path: str | Path,
-    model: str = "small",
+    model: str = "medium",
     language: str = "pt",
 ) -> list[dict]:
     whisper = WhisperModel(model, device="cpu", compute_type="int8")
@@ -43,4 +43,27 @@ def transcribe(
     out: list[dict] = []
     for seg in segments:
         out.append({"start": float(seg.start), "end": float(seg.end), "text": seg.text.strip()})
+    return out
+
+
+def transcribe_v2(
+    path: str | Path,
+    model: str = "medium",
+    language: str = "pt",
+) -> list[dict]:
+    """Transcribe with the original openai-whisper (torch, CPU).
+
+    Same contract as transcribe: returns [{start, end, text}].
+    Reuses the ffmpeg 16kHz mono decode so both engines hear the same audio.
+    """
+    import whisper as openai_whisper
+
+    asr = openai_whisper.load_model(model, device="cpu")
+    audio = _decode_16k_mono(path)
+    result = asr.transcribe(audio, language=language, verbose=False)
+    out: list[dict] = []
+    for seg in result.get("segments", []):
+        out.append(
+            {"start": float(seg["start"]), "end": float(seg["end"]), "text": str(seg["text"]).strip()}
+        )
     return out

@@ -1,28 +1,28 @@
-# Phase 3 — Agente find (cortes candidatos)
+# Phase 3 — Find Agent (candidate cuts)
 
 ## Goal
-Transcript → cortes com assunto completo via `create_agent`, persistidos em JSON. Done do roadmap Fase 3.
+Transcript → self-contained topic cuts via `create_agent`, persisted as JSON. Done for roadmap Phase 3.
 
-## Contexto
-- Ver `specs/mission.md` (gancho Q1 + fechamento Q6), `specs/tech-stack.md` (Ollama default ↔ OpenRouter opt-in) e `specs/roadmap.md` Fase 3.
-- Decisões travadas com dono: 1) `create_agent` LangChain (suficiente, sem LangGraph full). 2) provider `OLLAMA` (`gpt-oss:120b-cloud`) default ↔ `OPENROUTER` (`nvidia/nemotron-3-ultra-550b-a55b:free`) opt-in via env. 3) heurística descartada, sem fallback. 4) tool `save_cuts_tool(cuts: list)` persiste JSON (aceita string c/ fallback). 5) curador qualidade>quantidade: 1-3 max, permitido 1 só, proibido filler/cobertura total e 1-fala isolada, mínimo ~20s. 6) leitura 2-pass global adiada p/ v2 (custo/latência + drift de grounding).
-- Validação: `breaking-bad.json` (EN, 32 segs) → 3 cortes `[0-21]` cobrança, `[68-92]` twist, `[110-143]` conclusão; `mr-robot.json` (PT, 70 segs) → 3 cortes `[10-40]`, `[151-195]`, `[257-289]`, pulando gaps sem fala.
+## Context
+- See `specs/mission.md` (Q1 hook + Q6 closing), `specs/tech-stack.md` (Ollama default ↔ OpenRouter opt-in), and `specs/roadmap.md` Phase 3.
+- Locked decisions with the owner: 1) LangChain `create_agent` (sufficient, no full LangGraph). 2) `OLLAMA` provider (`gpt-oss:120b-cloud`) default ↔ `OPENROUTER` (`nvidia/nemotron-3-ultra-550b-a55b:free`) opt-in via env. 3) heuristics discarded, no fallback. 4) `save_cuts_tool(cuts: list)` tool persists JSON (accepts string with fallback). 5) quality > quantity curation: 1–3 max, single cut allowed, filler/full-coverage and isolated single-line cuts forbidden, ~20s minimum. 6) global 2-pass reading deferred to v2 (cost/latency + grounding drift).
+- Validation: `breaking-bad.json` (EN, 32 segs) → 3 cuts `[0-21]` confrontation, `[68-92]` twist, `[110-143]` conclusion; `mr-robot.json` (PT, 70 segs) → 3 cuts `[10-40]`, `[151-195]`, `[257-289]`, skipping silent gaps.
 
 ## Tasks
-- [x] 1. **Deps agente** — adicionar `langchain`, `langchain-ollama`, `langchain-openai` (p/ OpenRouter) no `pyproject.toml` (create_agent não está em `langchain-core`). Toca: `pyproject.toml`.
-- [x] 2. **Contrato find** — `src/kairo/agent_find.py` com `find_cuts(transcript, provider, output_path, agent) -> list[{id,start,end,text,reason}]` via `create_agent` + tool `save_cuts_tool(cuts: list)` que escreve JSON. Toca: `src/kairo/agent_find.py`.
-- [x] 3. **Teste com fake** — `tests/test_agent_find.py` com agente fake (lista fixa de 2 cortes), sem LLM no CI. Checa contrato + JSON escrito. Toca: `tests/test_agent_find.py`.
-- [x] 4. **Rodar no real (2 vídeos)** — `breaking-bad.json` → `docs/review/fase3_cuts.json` (3 cortes) e `mr-robot.json` (PT, 4min) → `docs/review/fase3_mrrobot_cuts.json` (3 cortes). Toca: `docs/review/`.
+- [x] 1. **Agent dependencies** — add `langchain`, `langchain-ollama`, `langchain-openai` (for OpenRouter) to `pyproject.toml` (`create_agent` is not in `langchain-core`). Touches: `pyproject.toml`.
+- [x] 2. **Find contract** — `src/kairo/agent_find.py` with `find_cuts(transcript, provider, output_path, agent) -> list[{id,start,end,text,reason}]` via `create_agent` + `save_cuts_tool(cuts: list)` tool that writes JSON. Touches: `src/kairo/agent_find.py`.
+- [x] 3. **Fake test** — `tests/test_agent_find.py` with a fake agent (fixed list of 2 cuts), no LLM in CI. Checks contract + written JSON. Touches: `tests/test_agent_find.py`.
+- [x] 4. **Run on real data (2 videos)** — `breaking-bad.json` → `docs/review/fase3_cuts.json` (3 cuts) and `mr-robot.json` (PT, 4 min) → `docs/review/fase3_mrrobot_cuts.json` (3 cuts). Touches: `docs/review/`.
 
-## Validar
+## Validate
 - `poetry install`
-- `poetry run pytest -q` → verde (9 passed, sem LLM no CI)
+- `poetry run pytest -q` → green (9 passed, no LLM in CI)
 - `poetry run ruff check src tests`
-- `docs/review/fase3_cuts.json` e `docs/review/fase3_mrrobot_cuts.json` existem com 1-3 cortes completos ~20-50s
+- `docs/review/fase3_cuts.json` and `docs/review/fase3_mrrobot_cuts.json` exist with 1–3 complete cuts of ~20–50s
 
-## Fora de escopo
-- Rank final + 6 legendas (Fase 4), frames, render final, pipeline/CLI, Streamlit.
-- Download vídeo, vídeos 2h/chunking, face-detect.
+## Out of scope
+- Final ranking + 6 captions (Phase 4), frames, final render, pipeline/CLI, Streamlit.
+- Video download, 2-hour videos/chunking, face detection.
 
-## Dúvidas
-- Nenhuma. Modelos travados: Ollama `gpt-oss:120b-cloud` (server local como proxy p/ cloud Ollama), OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free`.
+## Open questions
+- None. Locked models: Ollama `gpt-oss:120b-cloud` (local server acting as proxy to Ollama cloud), OpenRouter `nvidia/nemotron-3-ultra-550b-a55b:free`.
