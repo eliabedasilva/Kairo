@@ -1,25 +1,25 @@
-# Phase 4 — Agente rank (top-N + 6 legendas)
+# Phase 4 — Rank Agent (top-N + 6 captions)
 
 ## Goal
-Candidatos → rankeado + vencedor com 6 legendas prontas pro `render_grid`. Done do roadmap Fase 4.
+Candidates → ranked list + winner with 6 captions ready for `render_grid`. Done for roadmap Phase 4.
 
-## Contexto
-- Ver `specs/mission.md` (output 2x3, 6 falas 5-20 palavras), `specs/roadmap.md` Fase 4 e `specs/phase-3-agent-find/plan.md`.
-- Decisões travadas: 1) `create_agent` + Ollama (`gpt-oss:120b-cloud`) default ↔ OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`) opt-in. 2) input `cuts.json` + transcript full como contexto. 3) output `{ranked_ids, winner_id, subtitles[6], reason}`. `winner` é sugestão inicial; CLI/App deixa escolher qualquer `ranked_ids` (Fase 5/6). 4) rank Opção A: Completude 40% + Gancho 30% + Fechamento 30%. 5) legendas 5-12 palavras, 1 timestamp real por legenda, sem inventar texto.
+## Context
+- See `specs/mission.md` (2x3 output, 6 utterances of 5–20 words), `specs/roadmap.md` Phase 4, and `specs/phase-3-agent-find/plan.md`.
+- Locked decisions: 1) `create_agent` + Ollama (`gpt-oss:120b-cloud`) default ↔ OpenRouter (`nvidia/nemotron-3-ultra-550b-a55b:free`) opt-in. 2) input `cuts.json` + full transcript as context. 3) output `{ranked_ids, winner_id, subtitles[6], reason}`. `winner` is an initial suggestion; the CLI/App lets the user pick any cut from `ranked_ids` (Phase 5/6). 4) ranking Option A: Completeness 40% + Hook 30% + Closing 30%. 5) captions of 5–12 words, 1 real timestamp per caption, no invented text.
 
 ## Tasks
-- [x] 1. **Contrato rank** — `src/kairo/agent_rank.py` com `rank_cuts(cuts, transcript) -> {ranked_ids, winner_id, subtitles[6], reason}` via `create_agent` (critério A 40/30/30, legendas 5-12 palavras). Toca: `src/kairo/agent_rank.py`.
-- [x] 2. **Teste com fake** — `tests/test_agent_rank.py` com rank fake fixo, sem LLM. Checa 6 legendas + winner no topo. Toca: `tests/test_agent_rank.py`.
-- [x] 3. **Rodar no real** — rankear `docs/review/fase3_cuts.json` → `docs/review/fase4_winner.json`, validar gancho Q1 + fechamento Q6 humano. Toca: `docs/review/` (local).
+- [x] 1. **Rank contract** — `src/kairo/agent_rank.py` with `rank_cuts(cuts, transcript) -> {ranked_ids, winner_id, subtitles[6], reason}` via `create_agent` (criterion A 40/30/30, 5–12 word captions). Touches: `src/kairo/agent_rank.py`.
+- [x] 2. **Fake test** — `tests/test_agent_rank.py` with a fixed fake ranking, no LLM. Checks 6 captions + winner at the top. Touches: `tests/test_agent_rank.py`.
+- [x] 3. **Run on real data** — rank `docs/review/fase3_cuts.json` → `docs/review/fase4_winner.json`, human validation of Q1 hook + Q6 closing. Touches: `docs/review/` (local).
 
-## Validar
+## Validate
 - `poetry install`
-- `poetry run pytest -q` → verde (14 passed, sem LLM no CI)
+- `poetry run pytest -q` → green (14 passed, no LLM in CI)
 - `poetry run ruff check src tests`
-- `docs/review/fase4_winner.json` com `details` por corte (6 legendas 5-12 palavras cada), `ranked_ids` + `winner_id` + `subtitles` do winner
+- `docs/review/fase4_winner.json` with per-cut `details` (6 captions of 5–12 words each), `ranked_ids` + `winner_id` + winner `subtitles`
 
-## Fora de escopo
-- Frames/pipeline/CLI (Fase 5), app/README (Fase 6).
+## Out of scope
+- Frames/pipeline/CLI (Phase 5), app/README (Phase 6).
 
-## Dúvidas
-- Nenhuma. Critério A travado com dono; 2-pass global adiado p/ v2.
+## Open questions
+- None. Criterion A locked with the owner; global 2-pass deferred to v2.

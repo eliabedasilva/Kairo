@@ -14,6 +14,12 @@ def test_build_model_openrouter_requires_key(monkeypatch):
         build_model("openrouter")
 
 
+def test_build_model_groq_requires_key(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    with pytest.raises(ValueError):
+        build_model("groq")
+
+
 def test_build_model_ollama_uses_env_model(monkeypatch):
     monkeypatch.setenv("KAIRO_OLLAMA_MODEL", "custom:1b")
     model = build_model("ollama")

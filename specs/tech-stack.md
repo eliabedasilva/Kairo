@@ -12,7 +12,7 @@
 
 **Rejected:** original `openai-whisper` (slow on CPU), `whisper.cpp` (fast, but its C++ build complicates setup), Whisper API / AssemblyAI (recurring cost, API key, and internet required).
 
-**Trade-off:** `small/base` models are fast but can miss slang and names. `medium` is more accurate and weighs about 1 GB. The current pipeline uses `small` with a flag to change it.
+**Trade-off:** `small` is fast but can miss slang and names. `medium` is more accurate and weighs about 1.5 GB. The current pipeline uses `medium` with a flag to change it.
 
 ### `opencv-python` — frame extraction
 - `VideoCapture.set(timestamp)` → retrieve a frame at a video timestamp.

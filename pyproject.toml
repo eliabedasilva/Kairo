@@ -13,15 +13,14 @@ dependencies = [
     "opencv-python",
     "Pillow",
     "typer",
-    "streamlit",
-    "langchain-core",
-    "langchain",
-    "langchain-ollama",
-    "langchain-openai",
     "fastapi",
     "uvicorn",
     "python-dotenv",
     "agno (>=3.1.12,<4.0.0)",
+    "ollama (>=0.6.3,<0.7.0)",
+    "openai (>=3.48.0,<4.0.0)",
+    "groq (>=1.7.0,<2.0.0)",
+    "openai-whisper (>=20250625,<20250626)",
 ]
 
 [project.scripts]

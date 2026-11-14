@@ -11,18 +11,18 @@ Replace the legacy find and rank implementations with Agno agents built to expli
 - Locked decisions with the owner:
   1. Agno replaces LangChain; Pydantic structured output; the agent never persists, the code validates and writes.
   2. Two-pass find: pass 1 reads clean text in numbered blocks (no timestamps); pass 2 takes the segmented transcript plus candidate windows.
-  3. Pass 2 returns final cuts as segment indices, expands at most 5 segments, merges candidates, and rejects only in extreme cases. Silence is never a reason to cut.
+  3. Pass 2 returns final cuts as segment indices, expands at most 5 segments, merges candidates, and rejects only in extreme cases. Silence is never a reason to cut. Each final cut must cover at least 6 segments (panels need 6 slots); expand within ±5 when sensible, reject with reason when impossible.
   4. Rank only ranks the final cuts or the chosen subset: input `{id,start,end,text,reason}`, output `{ranking:[{id,rank,reason}], winner_id}`. No full transcript, no changes to cuts.
   5. The 6 panels leave rank and become a separate step (`build_panels`): input is the cut plus its segments, output is 6 segment ranges (5-20 words, Q1 hook/Q6 closing); code derives text and times.
-  6. Providers: Ollama default (`gpt-oss:120b-cloud`) ↔ OpenRouter opt-in via env. Model ids in `KAIRO_OLLAMA_MODEL`/`KAIRO_OPENROUTER_MODEL`.
+  6. Providers: Ollama default (`gpt-oss:120b-cloud`) ↔ OpenRouter/Groq opt-in via env. Model ids in `KAIRO_OLLAMA_MODEL`/`KAIRO_OPENROUTER_MODEL`/`KAIRO_GROQ_MODEL`.
   7. Remove `langchain*` from `pyproject.toml` and install `agno[ollama,openai]`.
 
 ## Tasks
-- [ ] 1. **Agno deps** — remove `langchain`, `langchain-core`, `langchain-ollama`, `langchain-openai`; ensure `agno[ollama,openai]` and `python-dotenv`. Touches: `pyproject.toml`.
-- [ ] 2. **Find pass 1** — `src/kairo/agent_find.py` with a deterministic block builder (pause + word limit), schema `analysis + candidates[{id,summary,why,block_start,block_end}]`, `find_candidates(transcript, provider, output_path)`, block validation and block→segment mapping. Touches: `src/kairo/agent_find.py`.
-- [ ] 3. **Find pass 2** — `find_cuts(candidates, transcript, provider, output_path)` with cuts as `{id,sources,start_segment,end_segment,reason}`, max 5-segment expansion, merge, rare rejection, text/time derivation, and bounds/duration validation. Touches: `src/kairo/agent_find.py`.
-- [ ] 4. **Rank** — `src/kairo/agent_rank.py` with `rank_cuts(cuts, provider, output_path)` taking final cuts as input and returning `{ranking:[{id,rank,reason}], winner_id}`; validates coverage, order, and winner. Touches: `src/kairo/agent_rank.py`.
-- [ ] 5. **Panels** — separate step `src/kairo/panels.py` with `build_panels(cut, transcript, provider, output_path)` → 6 segment ranges inside the cut; validates 6 items, 5-20 words, order, and derived timestamps. Touches: `src/kairo/panels.py`.
+- [x] 1. **Agno deps** — `langchain*` and `streamlit` removed; plain `agno` plus `ollama` and `openai` clients as direct deps; `python-dotenv` kept. Touches: `pyproject.toml`.
+- [x] 2. **Find pass 1** — `src/kairo/agent_find.py` with a deterministic block builder (pause + word limit), schema `analysis + candidates[{id,summary,why,block_start,block_end}]`, `find_candidates(transcript, provider, output_path)`, block validation and block→segment mapping. Touches: `src/kairo/agent_find.py`.
+- [x] 3. **Find pass 2** — `find_cuts(candidates, transcript, provider, output_path)` with cuts as `{id,sources,start_segment,end_segment,reason}`, max 5-segment expansion, merge, rare rejection, text/time derivation, and bounds/duration validation. Touches: `src/kairo/agent_find.py`.
+- [x] 4. **Rank** — `src/kairo/agent_rank.py` with `rank_cuts(cuts, provider, output_path)` taking final cuts as input and returning `{ranking:[{id,rank,reason}], winner_id}`; validates coverage, order, and winner. Touches: `src/kairo/agent_rank.py`.
+- [x] 5. **Panels** — separate step `src/kairo/panels.py` with `build_panels(cut, transcript, provider, output_path)` → 6 segment ranges inside the cut; validates 6 items, 5-20 words, order, and derived timestamps. Touches: `src/kairo/panels.py`.
 - [ ] 6. **Pipeline/CLI** — rewire `pipeline.py` and `cli.py` to find pass 1 → pass 2 → rank → panels → frames → render; keep the `winner|id|all` choice. Touches: `src/kairo/pipeline.py`, `cli.py`.
 - [ ] 7. **Fake tests** — update `tests/test_pipeline.py` and create find/rank/panel tests with fake agents (no LLM); cover validators (blocks, segments, expansion, ranking, 6 panels). Touches: `tests/`.
 - [ ] 8. **Real validation** — run on both real transcripts (`breaking-bad`, `mr-robot`), save candidates/cuts/rank/panels, and generate PNGs in `docs/review/`; assess Q1 hook, Q6 closing, duration, and legibility. Touches: `docs/review/` (local).
@@ -36,6 +36,7 @@ Replace the legacy find and rank implementations with Agno agents built to expli
 ## Out of scope
 - Agno team and chat flow (Phases 8-9), direct flow/UI (Phase 10), README/polish (Phase 11).
 - 2-hour videos, chunking, batch, external downloads.
+- Numeric guardrail on pass 1 (candidate cap of 60s/6 blocks with one retry carrying the violation feedback): approved idea, implementation deferred.
 
 ## Open questions
 - None. Blocks were chosen by the experiment; rank only ranks and panels stay in a separate step.
