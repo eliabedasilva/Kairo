@@ -6,8 +6,8 @@ Align the source-of-truth specs with the local web app direction and establish a
 ## Context
 - Follow `specs/mission.md`, `specs/tech-stack.md`, and Phase 6 in `specs/roadmap.md`; update the first two where the old CLI/Streamlit MVP conflicts with the approved product direction.
 - Product direction confirmed by the owner: a locally run web app with its own front-end and back-end, designed for a single local user.
-- The app will have a chat-guided flow and a direct-generation flow. User-facing features for both flows are out of scope for this foundation phase.
-- Agno is planned for the chat team's later phase. Agent roles, implementation details, and the direct flow's agent strategy remain for their respective phases.
+- The app has a single **chat-guided flow**. The direct-generation flow that was planned in this phase was removed by the owner during the Phase 7 replanning; see the superseded note under Approved Decisions.
+- Agno is planned for the chat team's later phase (Phase 11). Agent roles and implementation details belong to their respective agent phases.
 - The existing core and CLI are available; the CLI is retained as a technical tool for development and advanced use, while the web app is the primary product experience.
 
 ## Approved Decisions
@@ -18,14 +18,11 @@ Align the source-of-truth specs with the local web app direction and establish a
 - Source layout: React app in `frontend/`; the thin FastAPI adapter in `src/kairo/api.py`.
 - Development mode: Vite and Uvicorn run as separate servers to provide front-end hot reload.
 - Front-end package manager: npm.
-- Front-end tests: Vitest + React Testing Library initially; consider browser end-to-end tests when the user flows are implemented.
+- Front-end tests: Vitest + React Testing Library initially; consider browser end-to-end tests when the user flow is implemented.
 - DOM test environment: jsdom; FastAPI endpoint tests use httpx as a development dependency.
 - CLI: retain it as a technical tool for development and advanced use; the web app is the primary product experience.
 - API keys: load them from a project-root `.env` file with `python-dotenv`'s `load_dotenv`; plaintext at rest is accepted for now. The existing `.gitignore` excludes `.env`, and `.env.example` provides a safe template.
-- Direct-generation jobs use a REST API with polling by job ID.
-- Progress feedback includes the current stage and elapsed time; provide an approximate remaining time only when there is a reasonable basis, with no invented percentage.
-- `POST /api/jobs` receives the video and language and returns a job ID; the front-end polls the job status and receives result metadata with a local URL for each image preview/download.
-- Keep job state in memory; save generated files in `data/outputs/`. Do not provide an in-app history or recover job state after an app restart; output cleanup is manual.
+- **Superseded in the Phase 7 replanning:** the direct-generation job design approved here (REST `POST /api/jobs` with polling by job ID, current stage/elapsed time with approximate remaining time, per-image result URLs, in-memory job state, and files in `data/outputs/` with manual cleanup) was dropped when the owner removed the direct-generation flow. Kairo now has a single chat-guided flow; no job/polling API is planned and chat-specific contracts are deferred to the chat phase.
 
 ## Decision gates
 - The owner approved the front-end/back-end stack above. Obtain approval before introducing additional frameworks or dependencies.
@@ -37,7 +34,7 @@ Align the source-of-truth specs with the local web app direction and establish a
 - [x] Decide and document whether the existing CLI remains a supported interface, a developer tool, or is retired.
 - [x] Compare local API key storage options, obtain approval, and document the chosen configuration and handling contract.
 - [x] Update `specs/mission.md` and `specs/tech-stack.md` to match the approved product scope and technical decisions.
-- [x] Define the minimal back-end payload contracts for starting work, reporting stage/progress, and returning generated results; defer chat-specific contracts to the chat phase.
+- [x] Define the minimal back-end payload contracts for app startup and health; defer chat-specific contracts to the chat phase.
 - [x] Present options and obtain approval for the front-end package manager and test tooling before adding those dependencies.
 - [x] Decide and document the front-end directory and FastAPI adapter module boundary.
 - [x] Approve the DOM test environment and HTTP client for FastAPI tests.
@@ -53,10 +50,9 @@ Align the source-of-truth specs with the local web app direction and establish a
 - Verify API keys are not committed, exposed in browser responses, or written to logs.
 
 ## Out of scope
-- Implementing or migrating `agent_find` / `agent_rank`; see Phase 7.
-- Designing or implementing the Agno team; see Phase 8.
-- Implementing the chat-guided or direct-generation user flows.
-- Deciding the direct flow's agent strategy; see Phase 10.
+- Implementing or migrating `agent_find` / `agent_rank`; see Phases 8 and 9.
+- Designing or implementing the Agno team; see Phase 11.
+- Implementing the chat-guided user flow; see Phase 12.
 - Authentication, multi-user support, cloud deployment, distributed queues, or scale architecture.
 
 ## Done

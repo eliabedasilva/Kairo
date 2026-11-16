@@ -23,7 +23,7 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     assert cfg.whisper_model == DEFAULT_WHISPER_MODEL
     assert cfg.language == "en"
     assert cfg.language == DEFAULT_LANGUAGE
-    assert cfg.llm_provider == "groq"
+    assert cfg.llm_provider == "openrouter"
     assert cfg.llm_provider == DEFAULT_LLM_PROVIDER
     assert cfg.openrouter_model == "baidu/ernie-5.5-flash-preview:free"
     assert cfg.openrouter_model == DEFAULT_OPENROUTER_MODEL

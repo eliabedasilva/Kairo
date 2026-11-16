@@ -29,17 +29,17 @@
 - **Back-end:** FastAPI in the thin adapter `src/kairo/api.py`, reusing the existing Python core; Uvicorn serves the ASGI app.
 - **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser. The existing video CLI remains unchanged.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
-- **Direct-generation jobs:** `POST /api/jobs` accepts a video and language and returns a job ID; the front-end polls for status. Progress includes the current stage and elapsed time, with approximate remaining time only when reasonably available (no fabricated percentage). Results include a local URL per image for preview/download. Job state is in memory, while generated files remain in `data/outputs/`; there is no in-app history or recovery after restart.
 - **Provider configuration:** centralized in `src/kairo/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
 ## Agent Frameworks and Providers
 
-- Agno is the agent framework for the four specialized agents (transcript quality control and correction, `agent_find`, `agent_rank`, and `panels`) and the Phase 11 agent team.
-- Agents return Pydantic structured outputs; code validates contracts, derives transcript text/timestamps, and persists results. Persistence is not delegated to agent tools.
-- Providers: Groq (`openai/gpt-oss-120b`), Ollama (`gpt-oss:120b-cloud`), and OpenRouter (`baidu/ernie-5.5-flash-preview:free`), with Groq as the default LLM provider. Active providers, model ids, default language (`en`), and credentials are configured through `src/kairo/settings.py` (`data/settings.json` with `.env` fallback).
-- Phases 7–10 define the individual agent contracts and quality criteria (transcript QC/correction in Phase 7, find in Phase 8, rank in Phase 9, and panels in Phase 10); Phase 11 defines the team coordination, roles, tools, and shared context.
-- The Agno agent team powers both the chat-guided flow (Phase 12) and the direct-generation flow (Phase 13).
+- Agno is the agent framework for the four specialized agents (transcript review, `agent_find`, `agent_rank`, and `panels`) and the Phase 11 agent team.
+- Each agent phase (Phases 7–10) delivers an Agno agent builder (`build_*_agent -> Agent`) with dedicated tools that consume and persist standardized JSON artifacts, and all agent roles and instructions are centralized in `src/kairo/prompts.py` in English.
+- Providers: OpenRouter (`baidu/ernie-5.5-flash-preview:free`, default LLM provider), Groq (`openai/gpt-oss-120b`), and Ollama (`gpt-oss:120b-cloud`). Active providers, model ids, default language (`en`), and credentials are configured through `src/kairo/settings.py` (`data/settings.json` with `.env` fallback).
+- Phases 7–10 define the individual agent contracts and quality criteria (transcript review in Phase 7, find in Phase 8, rank in Phase 9, and panels in Phase 10); Phase 11 defines the team coordination, roles, tools, and shared context.
+- The Phase 7 Transcript Review Agent proposes corrections as suggestions and applies only the changes the user approves or requests in chat, through a single apply tool. The original transcript is never modified. The agent is stateless: it is rebuilt on every chat message from `*.suggestions.json` / `*.reviewed.json` (no Agno session/database), with the current review state injected as context. Whether this propose/apply pattern extends to Phases 8–10 is an open decision for those phases.
+- The Agno agent team powers the chat-guided flow (Phase 12).
 - The legacy LangChain prototype was removed and is not a dependency or reference for the reworked agents.
 
 ## CLI
@@ -52,7 +52,7 @@
 
 - `pytest` for the Python core, with fake fixtures and no model downloads/calls in automated tests.
 - `ruff` for Python linting.
-- Vitest + React Testing Library with jsdom for initial front-end component/interaction tests; consider browser end-to-end tests when the user flows are implemented.
+- Vitest + React Testing Library with jsdom for initial front-end component/interaction tests; consider browser end-to-end tests when the user flow is implemented.
 - `httpx` as a development dependency for testing FastAPI endpoints.
 
 ## Local Runtime

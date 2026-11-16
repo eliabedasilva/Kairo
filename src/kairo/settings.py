@@ -14,7 +14,7 @@ DEFAULT_WHISPER_MODEL = "medium"
 DEFAULT_GROQ_WHISPER_MODEL = "whisper-large-v3-turbo"
 DEFAULT_LANGUAGE = "en"
 
-DEFAULT_LLM_PROVIDER = "groq"
+DEFAULT_LLM_PROVIDER = "openrouter"
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b-cloud"
 DEFAULT_OPENROUTER_MODEL = "baidu/ernie-5.5-flash-preview:free"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
