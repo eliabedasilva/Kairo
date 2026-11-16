@@ -35,8 +35,7 @@ Alignment mockups:
 ## MVP Scope
 Deliverables:
 1. **Local web app:** React + TypeScript + Vite front-end with a FastAPI back-end, launched locally with one command that opens the browser.
-   - **Chat-guided flow:** discuss the transcript, cuts, and ranking with the Agno team, then guide which cuts should be generated.
-   - **Direct-generation flow:** select a video and language, follow the current processing stage and elapsed time (with an approximate remaining time when available), and view/download generated images. Results are saved locally without an in-app history.
+   - **Chat-guided flow:** discuss the transcript, cuts, ranking, and panels with the Agno team, review and approve or override the agents' suggestions, and guide which cuts should be generated.
 2. **Core CLI:** `kairo video.mp4 -o saida.png` as a technical/advanced interface.
 3. **Provider configuration:** API keys loaded by the back-end from a project-root `.env` file using `load_dotenv`; plaintext at rest is accepted for now. `.env` is excluded from version control and keys are not returned to the front-end or written to logs.
 4. **Examples and README:** input/output examples plus installation, local configuration, usage, architecture, limitations, and roadmap.
@@ -49,15 +48,14 @@ Out of scope for the MVP:
 - [ ] The caption matches the frame timestamp (±0.5s)
 - [ ] The story has a hook in panel 1 and a closing beat in panel 6 (human evaluation)
 - [ ] A clean local setup can launch the app with one command and open the browser
-- [ ] The direct-generation flow accepts a video and language, shows processing progress, and provides generated images for download
-- [ ] The chat-guided flow lets the user discuss the transcript, cuts, and ranking and guide which cuts are generated
+- [ ] The chat-guided flow lets the user discuss the transcript, cuts, and ranking, review and approve or override the agents' suggestions, and guide which cuts are generated
 - [ ] Provider keys load from `.env` on the back-end, stay out of version control, and are not exposed in front-end responses or logs
 - [ ] The CLI remains usable as a technical/advanced interface
-- [ ] The README documents installation, local configuration, both flows, output, and architecture
+- [ ] The README documents installation, local configuration, the chat-guided flow, output, and architecture
 
 ## Principles
 1. The core is pure and testable; the UI is a thin shell.
 2. Local-first and free by default. Cloud/paid LLM use is opt-in.
-3. Automatic with manual override. AI suggests; the human adjusts.
+3. Automatic with manual override. AI suggests; the human adjusts. Agents propose changes; the user decides which ones are applied.
 4. Make trade-offs explicit in the README. Honesty over hype.
 5. Spec-driven: nothing is coded without a spec in `specs/`.

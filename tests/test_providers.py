@@ -1,26 +1,49 @@
+from pathlib import Path
+
 import pytest
 
+import kairo.providers as pmod
 from kairo.providers import build_model
+from kairo.settings import Settings, save_settings
 
 
-def test_build_model_unknown_provider():
+def test_build_model_unknown_provider(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(pmod, "load_settings", lambda: Settings())
     with pytest.raises(ValueError):
         build_model("invalido")
 
 
 def test_build_model_openrouter_requires_key(monkeypatch):
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setattr(pmod, "load_settings", lambda: Settings(openrouter_api_key=None))
     with pytest.raises(ValueError):
         build_model("openrouter")
 
 
 def test_build_model_groq_requires_key(monkeypatch):
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr(pmod, "load_settings", lambda: Settings(groq_api_key=None))
     with pytest.raises(ValueError):
         build_model("groq")
 
 
-def test_build_model_ollama_uses_env_model(monkeypatch):
+def test_build_model_ollama_uses_env_model(tmp_path: Path, monkeypatch):
+    import kairo.settings as smod
+
+    monkeypatch.setattr(smod, "DEFAULT_SETTINGS_PATH", tmp_path / "missing.json")
     monkeypatch.setenv("KAIRO_OLLAMA_MODEL", "custom:1b")
     model = build_model("ollama")
     assert model.id == "custom:1b"
+
+
+def test_build_model_uses_settings_json_when_args_omitted(tmp_path: Path, monkeypatch):
+    import kairo.settings as smod
+
+    settings_path = tmp_path / "settings.json"
+    monkeypatch.setattr(smod, "DEFAULT_SETTINGS_PATH", settings_path)
+    save_settings(
+        Settings(llm_provider="ollama", ollama_model="from-settings:7b"),
+        path=settings_path,
+    )
+    model = build_model()
+    assert model.id == "from-settings:7b"
