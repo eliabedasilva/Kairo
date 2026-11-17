@@ -5,9 +5,9 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
-from kairo.agent_find import segment_text, segment_times
 from kairo.providers import build_model
 from kairo.retry import run_with_retry
+from kairo.segments import segment_text, segment_times
 
 DEFAULT_MAX_PANEL_WORDS = 20
 

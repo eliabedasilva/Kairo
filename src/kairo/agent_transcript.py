@@ -18,6 +18,11 @@ from kairo.prompts import (
     TRANSCRIPT_REVIEW_AGENT_ROLE,
 )
 from kairo.providers import build_model
+from kairo.segments import (
+    format_numbered_transcript,
+    load_transcript_file,
+    rehydrate_segments,
+)
 
 __all__ = [
     "build_transcript_review_agent",
@@ -28,45 +33,6 @@ __all__ = [
 ]
 
 _SUGGESTION_FIELDS = {"id", "segment_id", "type", "reason", "origin", "status"}
-
-
-def load_transcript_file(path: str | Path) -> list[dict]:
-    """Load and validate a transcript JSON file of [{start, end, text}] segments."""
-    source = Path(path)
-    if not source.is_file():
-        raise FileNotFoundError(f"transcript file not found: {source}")
-    raw = json.loads(source.read_text(encoding="utf-8"))
-    if not isinstance(raw, list) or not raw:
-        raise ValueError("transcript must be a non-empty list of segments")
-
-    normalized: list[dict] = []
-    for idx, seg in enumerate(raw):
-        if not isinstance(seg, dict) or any(key not in seg for key in ("start", "end", "text")):
-            raise ValueError(f"segment {idx} must be an object with 'start', 'end', and 'text'")
-        start = float(seg["start"])
-        end = float(seg["end"])
-        if end < start or start < 0:
-            raise ValueError(f"segment {idx} has invalid timestamps: start={start}, end={end}")
-        normalized.append(
-            {
-                "start": start,
-                "end": end,
-                "text": str(seg["text"]).strip(),
-            }
-        )
-    return normalized
-
-
-def format_numbered_transcript(segments: dict[int, dict]) -> str:
-    """Format active segments with their stable 0-based segment_id for agent context."""
-    lines = ["Numbered transcript segments (use `segment_id` when calling tools):"]
-    for segment_id in sorted(segments):
-        seg = segments[segment_id]
-        start = float(seg["start"])
-        end = float(seg["end"])
-        text = str(seg["text"]).strip()
-        lines.append(f"[segment_id={segment_id}] ({start:.2f}s - {end:.2f}s): {text}")
-    return "\n".join(lines)
 
 
 def _artifact_paths(
@@ -152,34 +118,6 @@ def _load_suggestions(path: Path) -> list[dict]:
     return raw
 
 
-def _rehydrate_segments(original: list[dict], reviewed: list[dict]) -> dict[int, dict]:
-    """Rebuild the stable segment_id map from reviewed.json timestamps.
-
-    `reviewed.json` keeps the public [{start, end, text}] contract and never
-    stores IDs, so IDs are recovered by matching the immutable (start, end)
-    pair against the original transcript.
-    """
-    by_key = {
-        (float(seg["start"]), float(seg["end"])): idx for idx, seg in enumerate(original)
-    }
-    active: dict[int, dict] = {}
-    for seg in reviewed:
-        key = (float(seg["start"]), float(seg["end"]))
-        if key not in by_key:
-            raise ValueError(f"reviewed segment {key} has no matching original segment")
-        segment_id = by_key[key]
-        if segment_id in active:
-            raise ValueError(f"duplicate timestamp pair {key} in reviewed transcript")
-        active[segment_id] = {
-            "start": key[0],
-            "end": key[1],
-            "text": str(seg["text"]).strip(),
-        }
-    if not active:
-        raise ValueError("reviewed transcript is empty")
-    return active
-
-
 def format_review_context(state: _ReviewState) -> str:
     """Build the dynamic context injected on every agent rebuild."""
     lines = [
@@ -231,7 +169,7 @@ def build_transcript_tools(
     has_state = sugg_path.is_file() and rev_path.is_file()
     if has_state:
         suggestions = _load_suggestions(sugg_path)
-        active = _rehydrate_segments(initial_segments, load_transcript_file(rev_path))
+        active = rehydrate_segments(initial_segments, load_transcript_file(rev_path))
     else:
         suggestions = []
         active = {idx: dict(seg) for idx, seg in enumerate(initial_segments)}

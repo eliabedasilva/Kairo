@@ -1,425 +1,480 @@
-"""Find pass 1: transcript -> candidate moments anchored in numbered blocks."""
+"""Phase 8: Find Agent builder and cut proposal/decision tools.
+
+The agent is stateless by design: every chat turn rebuilds it from the persisted
+artifacts, so no Agno session/database is required. The JSON artifacts are the
+single source of truth.
+"""
 
 import json
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from agno.agent import Agent
 
+from kairo.prompts import FIND_AGENT_INSTRUCTIONS, FIND_AGENT_NAME, FIND_AGENT_ROLE
 from kairo.providers import build_model
-from kairo.retry import run_with_retry
+from kairo.segments import (
+    active_ids,
+    format_numbered_transcript,
+    load_transcript_file,
+    rehydrate_segments,
+    resolve_transcript_path,
+)
 
-DEFAULT_PAUSE_THRESHOLD = 1.0
-DEFAULT_MAX_BLOCK_WORDS = 35
-DEFAULT_MAX_ATTEMPTS = 2
-DEFAULT_RETRY_DELAY_SECONDS = 3.0
-
-
-@dataclass(frozen=True)
-class Block:
-    id: str
-    start_segment: int
-    end_segment: int
-    text: str
-
-
-class CandidateMoment(BaseModel):
-    id: str = Field(description="Identificador curto do candidato, por exemplo M1")
-    summary: str = Field(description="Resumo do momento em português")
-    why: str = Field(description="Por que o momento funciona como corte, em português")
-    block_start: str = Field(description="ID do bloco onde o momento começa, por exemplo B3")
-    block_end: str = Field(description="ID do bloco onde o momento termina, por exemplo B5")
-
-
-class CandidateResult(BaseModel):
-    analysis: str = Field(description="Análise do arco narrativo inteiro, escrita antes dos candidatos")
-    candidates: list[CandidateMoment] = Field(description="Momentos candidatos, de 1 a 5")
-
-
-INSTRUCTIONS = [
-    "Você é o agente find do Kairo. Sua tarefa é encontrar momentos que funcionem como um corte independente de vídeo curto.",
-    "Leia a transcrição inteira como uma história antes de decidir.",
-    "Preencha analysis primeiro: personagens, situação inicial, conflito, viradas, payoff e o arco completo. Só depois escolha candidates.",
-    "Um bom corte tem começo, desenvolvimento e fechamento próprios; faz sentido sozinho para quem não viu o resto; e tem um gancho que prende nos primeiros segundos.",
-    "Priorize qualidade sobre quantidade: devolva de 1 a 5 candidatos. Se só um momento presta, devolva só um.",
-    "Não proponha uma fala isolada, um filler ou um trecho sem payoff. Não tente cobrir a transcrição inteira.",
-    "Candidatos podem se sobrepor; não precisam ser disjuntos.",
-    "summary e why devem estar em português.",
-    "Responda apenas com o JSON do schema solicitado.",
-    "A transcrição chega em texto limpo dividido em blocos numerados [B1], [B2], ...",
-    "Os blocos são partições técnicas e arbitrárias. Eles NÃO são unidades narrativas.",
-    "Um bom corte pode começar ou terminar no meio de um bloco e atravessar vários blocos.",
-    "Não alinhe as bordas do corte às bordas dos blocos por conveniência. Use block_start e block_end apenas para indicar o intervalo de blocos que contém o momento; o refinamento das bordas vem depois.",
-    "block_start e block_end devem ser IDs de blocos existentes. Não mencione IDs de blocos em summary ou why.",
+__all__ = [
+    "FIND_MAX_CANDIDATES",
+    "FIND_MIN_SEGMENTS",
+    "build_find_agent",
+    "build_find_tools",
+    "format_candidate_context",
 ]
 
+FIND_MIN_SEGMENTS = 6
+FIND_MAX_CANDIDATES = 5
+FIND_PREFERRED_MIN_SECONDS = 20.0
+FIND_PREFERRED_MAX_SECONDS = 60.0
 
-def build_blocks(
-    transcript: list[dict],
-    pause_threshold: float = DEFAULT_PAUSE_THRESHOLD,
-    max_words: int = DEFAULT_MAX_BLOCK_WORDS,
-) -> list[Block]:
-    """Group transcript segments into numbered blocks by pause and size."""
-    blocks: list[Block] = []
-    start: int | None = None
-    last: int | None = None
-    texts: list[str] = []
-    words = 0
-    previous_end: float | None = None
-
-    def flush() -> None:
-        nonlocal start, last, texts, words
-        if start is not None and last is not None:
-            blocks.append(Block(f"B{len(blocks) + 1}", start, last, " ".join(texts)))
-        start = None
-        last = None
-        texts = []
-        words = 0
-
-    for index, segment in enumerate(transcript):
-        text = str(segment.get("text", "")).strip()
-        if not text:
-            continue
-        segment_words = len(text.split())
-        gap = None if previous_end is None else float(segment["start"]) - previous_end
-        if start is not None and (
-            (gap is not None and gap >= pause_threshold) or (words + segment_words > max_words)
-        ):
-            flush()
-        if start is None:
-            start = index
-        texts.append(text)
-        words += segment_words
-        last = index
-        previous_end = float(segment["end"])
-    flush()
-    return blocks
+_FIND_CANDIDATE_FIELDS = {
+    "id",
+    "start_segment",
+    "end_segment",
+    "start",
+    "end",
+    "text",
+    "title",
+    "hook",
+    "why",
+    "evidence",
+    "origin",
+    "status",
+}
 
 
-def format_blocks(blocks: list[Block]) -> str:
-    return "\n".join(f"[{block.id}] {block.text}" for block in blocks)
+@dataclass
+class _FindState:
+    segments: dict[int, dict]
+    valid_ids: set[int]
+    candidates_path: Path
+    cuts_path: Path
+    candidates: list[dict] = field(default_factory=list)
+    finalized: bool = False
 
 
-def resolve_block_range(blocks: list[Block], start_id, end_id) -> tuple[int, int] | None:
-    by_id = {block.id: block for block in blocks}
-    start = by_id.get(str(start_id).strip().upper())
-    end = by_id.get(str(end_id).strip().upper())
-    if start is None or end is None or start.start_segment > end.end_segment:
-        return None
-    return start.start_segment, end.end_segment
+def _write_json(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def segment_text(transcript: list[dict], start_segment: int, end_segment: int) -> str:
-    return " ".join(
-        str(segment.get("text", "")).strip() for segment in transcript[start_segment : end_segment + 1]
+def _find_artifact_paths(
+    transcript_path: Path,
+    candidates_path: str | Path | None,
+    cuts_path: str | Path | None,
+) -> tuple[Path, Path]:
+    default_dir = transcript_path.parent
+    stem = transcript_path.stem
+    candidates = (
+        Path(candidates_path)
+        if candidates_path is not None
+        else default_dir / f"{stem}.candidates.json"
     )
+    cuts = Path(cuts_path) if cuts_path is not None else default_dir / f"{stem}.cuts.json"
+    return candidates, cuts
 
 
-def segment_times(transcript: list[dict], start_segment: int, end_segment: int) -> tuple[float, float]:
-    return float(transcript[start_segment]["start"]), float(transcript[end_segment]["end"])
+def _load_candidates(path: Path) -> list[dict]:
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise TypeError(f"candidates file must contain a list: {path}")
+    for idx, item in enumerate(raw):
+        if not isinstance(item, dict) or not _FIND_CANDIDATE_FIELDS.issubset(item):
+            raise ValueError(f"invalid candidate at index {idx}: {item}")
+        if item["status"] not in ("proposed", "confirmed", "discarded"):
+            raise ValueError(f"invalid candidate status at index {idx}: {item['status']}")
+    return raw
 
 
-def save_candidates(candidates: list[dict], output_path: str | Path = "data/outputs/candidates.json") -> str:
-    """Validate and persist candidates as JSON. Returns the path."""
-    if not isinstance(candidates, list) or not candidates:
-        raise ValueError("candidates must be a non-empty list")
-    for candidate in candidates:
-        for k in (
-            "id",
-            "summary",
-            "why",
-            "block_start",
-            "block_end",
-            "start_segment",
-            "end_segment",
-            "start",
-            "end",
-            "text",
-        ):
-            if k not in candidate:
-                raise ValueError(f"candidate missing field {k}: {candidate}")
-        if not (float(candidate["end"]) > float(candidate["start"]) >= 0):
-            raise ValueError(f"invalid time range: {candidate}")
-    out = Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(candidates, ensure_ascii=False, indent=2), encoding="utf-8")
-    return str(out)
+def _persist_candidates(state: _FindState) -> None:
+    _write_json(state.candidates_path, state.candidates)
 
 
-def _build_agent(provider: str = "ollama", model_id: str | None = None):
-    from agno.agent import Agent
-
-    return Agent(
-        model=build_model(provider, model_id=model_id),
-        instructions=INSTRUCTIONS,
-        output_schema=CandidateResult,
-        use_json_mode=True,
-        telemetry=False,
-    )
-
-
-def _loads_json(text: str):
-    text = text.strip()
-    if text.startswith("```"):
-        text = text.strip("`").strip()
-        if text.lower().startswith("json"):
-            text = text[4:].strip()
-    return json.loads(text)
-
-
-def _extract_candidates(result) -> dict | None:
-    content = getattr(result, "content", result)
-    if isinstance(content, CandidateResult):
-        return content.model_dump()
-    if isinstance(content, dict):
-        if isinstance(content.get("candidates"), list):
-            return content
-        return None
-    if isinstance(content, str):
-        try:
-            return _extract_candidates(_loads_json(content))
-        except ValueError:
-            return None
-    return None
-
-
-def _resolve_candidates(raw: dict, blocks: list[Block], transcript: list[dict]) -> list[dict]:
-    resolved = []
-    for item in raw.get("candidates", []):
-        span = resolve_block_range(blocks, item.get("block_start"), item.get("block_end"))
-        if span is None:
-            raise ValueError(f"invalid block range: {item}")
-        start_segment, end_segment = span
-        start, end = segment_times(transcript, start_segment, end_segment)
-        resolved.append(
+def _persist_cuts(state: _FindState) -> None:
+    confirmed = [c for c in state.candidates if c["status"] == "confirmed"]
+    ordered = sorted(confirmed, key=lambda c: (c["start_segment"], c["end_segment"]))
+    _write_json(
+        state.cuts_path,
+        [
             {
-                "id": item.get("id"),
-                "summary": item.get("summary"),
-                "why": item.get("why"),
-                "block_start": str(item.get("block_start")).strip().upper(),
-                "block_end": str(item.get("block_end")).strip().upper(),
-                "start_segment": start_segment,
-                "end_segment": end_segment,
-                "start": start,
-                "end": end,
-                "text": segment_text(transcript, start_segment, end_segment),
+                "id": c["id"],
+                "start_segment": c["start_segment"],
+                "end_segment": c["end_segment"],
+                "start": c["start"],
+                "end": c["end"],
+                "text": c["text"],
+                "title": c.get("title") or "",
+                "hook": c.get("hook") or "",
+                "reason": c.get("decision_reason") or c.get("why") or c.get("reason") or "",
             }
-        )
-    return resolved
-
-
-def find_candidates(
-    transcript: list[dict],
-    provider: str = "ollama",
-    output_path: str | Path = "data/outputs/candidates.json",
-    agent=None,
-    model_id: str | None = None,
-    pause_threshold: float = DEFAULT_PAUSE_THRESHOLD,
-    max_words: int = DEFAULT_MAX_BLOCK_WORDS,
-) -> list[dict]:
-    """Find candidate moments via agent and persist them with segment windows."""
-    if not transcript:
-        raise ValueError("empty transcript")
-    blocks = build_blocks(transcript, pause_threshold, max_words)
-    if agent is None:
-        agent = _build_agent(provider, model_id=model_id)
-    raw = run_with_retry(
-        agent,
-        "TRANSCRIÇÃO EM TEXTO LIMPO DIVIDIDA EM BLOCOS TÉCNICOS:\n\n" + format_blocks(blocks),
-        _extract_candidates,
+            for c in ordered
+        ],
     )
-    candidates = _resolve_candidates(raw, blocks, transcript)
-    save_candidates(candidates, output_path)
-    return candidates
 
 
-DEFAULT_MAX_EXPANSION = 5
-MIN_CUT_SEGMENTS = 6
-MIN_CUT_SECONDS = 5.0
-MAX_CUT_SECONDS = 120.0
+def _require_text(value: object, name: str) -> str:
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        raise ValueError(f"{name} must not be empty")
+    return cleaned
 
 
-class FinalCut(BaseModel):
-    id: str = Field(description="Identificador do corte final, por exemplo C1")
-    sources: list[str] = Field(description="IDs dos candidatos usados neste corte")
-    start_segment: int = Field(description="Segmento inicial (índice)")
-    end_segment: int = Field(description="Segmento final (índice)")
-    reason: str = Field(description="O que foi ajustado e por quê, em português")
+def _find_candidate(state: _FindState, cut_id: str) -> dict:
+    for candidate in state.candidates:
+        if candidate["id"] == cut_id:
+            return candidate
+    raise ValueError(f"unknown cut_id: {cut_id}")
 
 
-class RejectedCandidate(BaseModel):
-    candidate_id: str = Field(description="ID do candidato rejeitado")
-    reason: str = Field(description="Motivo concreto da rejeição, em português")
-
-
-class CutResult(BaseModel):
-    cuts: list[FinalCut] = Field(description="Cortes finais")
-    rejected: list[RejectedCandidate] = Field(default_factory=list, description="Candidatos rejeitados (raro)")
-
-
-PASS2_INSTRUCTIONS = [
-    "Você é o agente find do Kairo, passo 2: refinamento.",
-    "Você recebe candidatos (janelas aproximadas) e a transcrição completa com tempos e IDs de segmento.",
-    "Use as janelas dos candidatos como atenção, não como verdade. Você pode encurtar, expandir, fundir e, só em caso extremo, rejeitar.",
-    "Ajuste as bordas no nível do segmento: comece e termine em fronteiras naturais de fala.",
-    "Continuidade acima de silêncio: pausas não são motivo de corte. Se a ideia continua, mantenha o silêncio dentro do corte.",
-    "Expansão máxima: 5 segmentos antes ou depois da janela original do candidato.",
-    "Cada corte final deve cobrir no mínimo 6 segmentos, pois os painéis precisam de 6 casas; se a janela for menor, expanda dentro do ±5; se nem expandindo fecha 6 com sentido, rejeite com esse motivo.",
-    "Funda candidatos sobrepostos ou vizinhos que contam a mesma história; liste todos em sources.",
-    "Rejeite só em caso extremo: sem arco coerente mesmo com expansão, dependência total de contexto fora do alcance, ou intervalo inválido. O padrão é manter o corte e deixar o usuário escolher.",
-    "Prefira cortes de 20 a 60 segundos, mas duração sozinha nunca é motivo de rejeição.",
-    "Dê a cada corte um id C1, C2, ... Devolva apenas segmentos existentes; reasons em português.",
-    "Responda apenas com o JSON do schema solicitado.",
-]
-
-
-def _format_pass2_input(candidates: list[dict], transcript: list[dict]) -> str:
-    lines = ["CANDIDATOS (janelas aproximadas):"]
-    for candidate in candidates:
-        lines.append(
-            f"- id={candidate['id']} janela=[{candidate['start_segment']}-{candidate['end_segment']}] "
-            f"{candidate['start']:.1f}-{candidate['end']:.1f}s: {candidate['text']} "
-            f"(resumo: {candidate.get('summary', '')})"
+def _range_ids(state: _FindState, start_segment: int, end_segment: int) -> list[int]:
+    if start_segment not in state.valid_ids or end_segment not in state.valid_ids:
+        raise ValueError(f"invalid segment range: {start_segment}-{end_segment}")
+    if end_segment < start_segment:
+        raise ValueError(f"end_segment must be >= start_segment: {start_segment}-{end_segment}")
+    if start_segment not in state.segments or end_segment not in state.segments:
+        raise ValueError("range touches a deleted segment")
+    ids = active_ids(state.segments, start_segment, end_segment)
+    if len(ids) < FIND_MIN_SEGMENTS:
+        raise ValueError(
+            f"a cut must cover at least {FIND_MIN_SEGMENTS} active segments (got {len(ids)})"
         )
-    lines.append("TRANSCRIPT:")
-    for i, segment in enumerate(transcript):
-        lines.append(f"[S{i}] {segment['start']:.1f}-{segment['end']:.1f}s: {segment['text']}")
+    return ids
+
+
+def _cut_fields(state: _FindState, ids: list[int]) -> dict:
+    first = state.segments[ids[0]]
+    last = state.segments[ids[-1]]
+    text = " ".join(str(state.segments[i]["text"]).strip() for i in ids).strip()
+    return {"start": float(first["start"]), "end": float(last["end"]), "text": text}
+
+
+def _duplicate_range(
+    state: _FindState, start_segment: int, end_segment: int, exclude_id: str | None = None
+) -> bool:
+    return any(
+        c["start_segment"] == start_segment
+        and c["end_segment"] == end_segment
+        and c["id"] != exclude_id
+        for c in state.candidates
+    )
+
+
+def _validate_evidence(evidence: list[int], ids: list[int]) -> list[int]:
+    if not evidence:
+        raise ValueError("evidence must list at least one segment_id")
+    cleaned = sorted({int(item) for item in evidence})
+    outside = [item for item in cleaned if item not in ids]
+    if outside:
+        raise ValueError(f"evidence outside the cut range: {outside}")
+    return cleaned
+
+
+def format_candidate_context(state: _FindState) -> str:
+    """Build the dynamic context injected on every Find Agent rebuild."""
+    lines = [
+        format_numbered_transcript(state.segments),
+        "",
+        "CANDIDATE STATE (rebuilt from the persisted JSON artifacts — authoritative):",
+        f"Finalized: {state.finalized}",
+        f"Candidates: {len(state.candidates)}/{FIND_MAX_CANDIDATES}",
+    ]
+    if state.candidates:
+        lines.append("Existing cuts (DO NOT propose these again):")
+        for c in state.candidates:
+            ids = active_ids(state.segments, c["start_segment"], c["end_segment"])
+            duration = round(
+                float(state.segments[ids[-1]]["end"]) - float(state.segments[ids[0]]["start"]), 2
+            )
+            lines.append(
+                f"- {c['id']} | segments {c['start_segment']}-{c['end_segment']} | "
+                f"{duration:.2f}s | status={c['status']} | origin={c['origin']} | "
+                f"title={c['title']!r} | hook={c['hook']!r}"
+            )
+        confirmed = sum(1 for c in state.candidates if c["status"] == "confirmed")
+        lines.append(
+            f"Confirmed cuts ready to finalize: {confirmed}. "
+            "Use `update_cut` only on proposed cuts, `decide_cut` for the user's decision, "
+            "and `finalize_cuts` when the user agrees."
+        )
+    else:
+        lines.append(
+            "No cuts exist yet. Propose 1-5 cuts with `propose_cut` and wait for the user's "
+            "decision."
+        )
     return "\n".join(lines)
 
 
-def _build_pass2_agent(provider: str = "ollama", model_id: str | None = None):
-    from agno.agent import Agent
+def build_find_tools(
+    transcript_path: str | Path,
+    candidates_path: str | Path | None = None,
+    cuts_path: str | Path | None = None,
+) -> tuple[dict[str, Callable[..., str]], str]:
+    """Create the Find Agent tools and dynamic context for one chat turn.
 
-    return Agent(
-        model=build_model(provider, model_id=model_id),
-        instructions=PASS2_INSTRUCTIONS,
-        output_schema=CutResult,
-        use_json_mode=True,
-        telemetry=False,
+    Uses the reviewed transcript when it exists next to the original, and
+    rehydrates the candidate state from the persisted artifacts so the agent can
+    be rebuilt on every message.
+    """
+    source_path = Path(transcript_path)
+    original = load_transcript_file(source_path)
+    resolved = resolve_transcript_path(source_path)
+    reviewed = original if resolved == source_path else load_transcript_file(resolved)
+
+    cand_path, cuts_path_resolved = _find_artifact_paths(source_path, candidates_path, cuts_path)
+    has_state = cand_path.is_file()
+    candidates = _load_candidates(cand_path) if has_state else []
+
+    state = _FindState(
+        segments=rehydrate_segments(original, reviewed),
+        valid_ids=set(range(len(original))),
+        candidates_path=cand_path,
+        cuts_path=cuts_path_resolved,
+        candidates=candidates,
     )
+    if not has_state:
+        _persist_candidates(state)
+    if not state.cuts_path.is_file():
+        _write_json(state.cuts_path, [])
 
+    def propose_cut(
+        start_segment: int,
+        end_segment: int,
+        title: str,
+        hook: str,
+        why: str,
+        evidence: list[int],
+    ) -> str:
+        """Register a proposed story cut backed by real transcript segments.
 
-def _extract_cut_result(result) -> dict | None:
-    content = getattr(result, "content", result)
-    if isinstance(content, CutResult):
-        return content.model_dump()
-    if isinstance(content, dict):
-        if isinstance(content.get("cuts"), list):
-            data = dict(content)
-            data.setdefault("rejected", [])
-            return data
-        return None
-    if isinstance(content, str):
-        try:
-            return _extract_cut_result(_loads_json(content))
-        except ValueError:
-            return None
-    return None
+        WHEN TO USE:
+        - When a moment has a complete arc (setup + twist + payoff), a hook on
+          the first line, a closing beat on the last, and stands on its own.
+        - Prefer 20-60 seconds and at least 6 active segments. Overlap with another
+          candidate is allowed as an alternative.
 
+        WHEN NOT TO USE:
+        - Never propose a cut you cannot back with `evidence` segment_ids.
+        - Never invent a quote, timestamp, or arc.
+        - Never propose the same range twice or exceed the candidate limit.
 
-def save_cuts(result: dict, output_path: str | Path = "data/outputs/cuts.json") -> str:
-    """Validate and persist the final cuts object. Returns the path."""
-    if not isinstance(result, dict) or not isinstance(result.get("cuts"), list) or not result["cuts"]:
-        raise ValueError("cuts must be a non-empty list")
-    for cut in result["cuts"]:
-        for k in ("id", "sources", "start_segment", "end_segment", "reason", "start", "end", "text"):
-            if k not in cut:
-                raise ValueError(f"cut missing field {k}: {cut}")
-    if not isinstance(result.get("rejected", []), list):
-        raise TypeError("rejected must be a list")
-    out = Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
-    return str(out)
-
-
-def _validate_cuts(cuts: list[dict], rejected: list[dict], candidates: list[dict], transcript: list[dict]) -> None:
-    windows = {c["id"]: c for c in candidates}
-    seen: set[str] = set()
-    used_sources: set[str] = set()
-    last_segment = len(transcript) - 1
-    for cut in cuts:
-        cut_id = cut.get("id")
-        if not cut_id or cut_id in seen:
-            raise ValueError(f"invalid or duplicate cut id: {cut}")
-        seen.add(cut_id)
-        sources = cut.get("sources")
-        if not sources or any(s not in windows for s in sources):
-            raise ValueError(f"cut with unknown sources: {cut}")
-        start_segment, end_segment = int(cut["start_segment"]), int(cut["end_segment"])
-        if not (0 <= start_segment <= end_segment <= last_segment):
-            raise ValueError(f"cut outside transcript segments: {cut}")
-        if end_segment - start_segment + 1 < MIN_CUT_SEGMENTS:
-            raise ValueError(f"cut below minimum {MIN_CUT_SEGMENTS} segments: {cut}")
-        lo = min(windows[s]["start_segment"] for s in sources) - DEFAULT_MAX_EXPANSION
-        hi = max(windows[s]["end_segment"] for s in sources) + DEFAULT_MAX_EXPANSION
-        if start_segment < lo or end_segment > hi:
-            raise ValueError(f"cut exceeds max expansion: {cut}")
-        if not str(cut.get("reason", "")).strip():
-            raise ValueError(f"cut missing reason: {cut}")
-        used_sources.update(sources)
-    for item in rejected:
-        candidate_id = item.get("candidate_id")
-        if candidate_id not in windows:
-            raise ValueError(f"rejection of unknown candidate: {item}")
-        if candidate_id in used_sources:
-            raise ValueError(f"rejected candidate also used in a cut: {item}")
-        if not str(item.get("reason", "")).strip():
-            raise ValueError(f"rejection missing reason: {item}")
-
-
-def find_cuts(
-    candidates: list[dict],
-    transcript: list[dict],
-    provider: str = "ollama",
-    output_path: str | Path = "data/outputs/cuts.json",
-    agent=None,
-    model_id: str | None = None,
-) -> dict:
-    """Refine candidates into final cuts and persist cuts + rejected."""
-    if not candidates or not transcript:
-        raise ValueError("candidates and transcript must not be empty")
-    if agent is None:
-        agent = _build_pass2_agent(provider, model_id=model_id)
-    raw = run_with_retry(agent, _format_pass2_input(candidates, transcript), _extract_cut_result)
-    _validate_cuts(raw["cuts"], raw.get("rejected", []), candidates, transcript)
-    cuts = []
-    for cut in raw["cuts"]:
-        start, end = segment_times(transcript, int(cut["start_segment"]), int(cut["end_segment"]))
-        duration = round(end - start, 2)
-        if not (MIN_CUT_SECONDS <= duration <= MAX_CUT_SECONDS):
-            raise ValueError(f"cut outside {MIN_CUT_SECONDS}-{MAX_CUT_SECONDS}s: {cut}")
-        cuts.append(
+        Args:
+            start_segment: Stable segment_id where the cut starts.
+            end_segment: Stable segment_id where the cut ends (inclusive).
+            title: Short label for the cut.
+            hook: The line that hooks the viewer on the first panel.
+            why: Why the cut works as a self-contained story.
+            evidence: segment_ids inside the range that prove the arc.
+        """
+        ids = _range_ids(state, start_segment, end_segment)
+        if len(state.candidates) >= FIND_MAX_CANDIDATES:
+            raise ValueError(f"candidate limit reached ({FIND_MAX_CANDIDATES})")
+        if _duplicate_range(state, start_segment, end_segment):
+            raise ValueError("a candidate with the same range already exists")
+        cleaned_title = _require_text(title, "title")
+        cleaned_hook = _require_text(hook, "hook")
+        cleaned_why = _require_text(why, "why")
+        cleaned_evidence = _validate_evidence(evidence, ids)
+        cut_id = f"C{len(state.candidates) + 1}"
+        fields = _cut_fields(state, ids)
+        state.candidates.append(
             {
-                "id": cut["id"],
-                "sources": list(cut["sources"]),
-                "start_segment": int(cut["start_segment"]),
-                "end_segment": int(cut["end_segment"]),
-                "reason": cut["reason"],
-                "start": start,
-                "end": end,
-                "duration": duration,
-                "text": segment_text(transcript, int(cut["start_segment"]), int(cut["end_segment"])),
+                "id": cut_id,
+                "start_segment": start_segment,
+                "end_segment": end_segment,
+                **fields,
+                "title": cleaned_title,
+                "hook": cleaned_hook,
+                "why": cleaned_why,
+                "evidence": cleaned_evidence,
+                "origin": "agent",
+                "status": "proposed",
             }
         )
-    final = {"cuts": cuts, "rejected": list(raw.get("rejected", []))}
-    save_cuts(final, output_path)
-    return final
+        _persist_candidates(state)
+        return (
+            f"Proposed {cut_id} (segments {start_segment}-{end_segment}, "
+            f"{round(fields['end'] - fields['start'], 2)}s): {cleaned_title!r}"
+        )
+
+    def update_cut(cut_id: str, start_segment: int, end_segment: int, reason: str) -> str:
+        """Move the borders of a proposed cut without changing its identity.
+
+        WHEN TO USE:
+        - When the user asks to start/end a cut earlier or later, or to fix a
+          boundary that breaks the arc.
+
+        WHEN NOT TO USE:
+        - Never adjust a cut that was already confirmed or discarded; use
+          `decide_cut` and ask the user to reopen it first.
+        - Never change the range into a duplicate of another candidate.
+
+        Args:
+            cut_id: Candidate id, for example C1.
+            start_segment: New stable segment_id for the start.
+            end_segment: New stable segment_id for the end (inclusive).
+            reason: Why the borders moved.
+        """
+        candidate = _find_candidate(state, cut_id)
+        if candidate["status"] != "proposed":
+            raise ValueError(f"cut {cut_id} is not proposed")
+        cleaned_reason = _require_text(reason, "reason")
+        ids = _range_ids(state, start_segment, end_segment)
+        if _duplicate_range(state, start_segment, end_segment, exclude_id=cut_id):
+            raise ValueError("another candidate already uses this range")
+        fields = _cut_fields(state, ids)
+        candidate.update(
+            {
+                "start_segment": start_segment,
+                "end_segment": end_segment,
+                **fields,
+                "decision_reason": cleaned_reason,
+            }
+        )
+        state.finalized = False
+        _persist_candidates(state)
+        return f"Updated {cut_id} to segments {start_segment}-{end_segment} ({cleaned_reason})"
+
+    def decide_cut(cut_id: str, decision: str, reason: str) -> str:
+        """Record the user's decision about a candidate: confirmed or discarded.
+
+        WHEN TO USE:
+        - When the user explicitly approves or rejects a specific candidate.
+
+        WHEN NOT TO USE:
+        - Never decide on your own or invent a decision the user did not state.
+
+        Args:
+            cut_id: Candidate id, for example C1.
+            decision: Either 'confirmed' or 'discarded'.
+            reason: The user's reason, if given, or a short factual note.
+        """
+        cleaned_decision = str(decision).strip().lower()
+        if cleaned_decision not in ("confirmed", "discarded"):
+            raise ValueError("decision must be 'confirmed' or 'discarded'")
+        candidate = _find_candidate(state, cut_id)
+        cleaned_reason = _require_text(reason, "reason")
+        candidate["status"] = cleaned_decision
+        candidate["decision_reason"] = cleaned_reason
+        state.finalized = False
+        _persist_candidates(state)
+        return (
+            f"{cleaned_decision.title()} {cut_id} "
+            f"(segments {candidate['start_segment']}-{candidate['end_segment']})"
+        )
+
+    def create_cut(start_segment: int, end_segment: int, reason: str) -> str:
+        """Register a confirmed cut that the user explicitly asked for.
+
+        WHEN TO USE:
+        - Only when the user requests a specific cut the agent did not propose.
+
+        WHEN NOT TO USE:
+        - Never use it to confirm an existing agent suggestion; use `decide_cut`.
+        - Never use it without an explicit user request.
+
+        Args:
+            start_segment: Stable segment_id where the requested cut starts.
+            end_segment: Stable segment_id where it ends (inclusive).
+            reason: The user's request, recorded verbatim.
+        """
+        ids = _range_ids(state, start_segment, end_segment)
+        if len(state.candidates) >= FIND_MAX_CANDIDATES:
+            raise ValueError(f"candidate limit reached ({FIND_MAX_CANDIDATES})")
+        if _duplicate_range(state, start_segment, end_segment):
+            raise ValueError("a candidate with the same range already exists")
+        cleaned_reason = _require_text(reason, "reason")
+        cut_id = f"C{len(state.candidates) + 1}"
+        fields = _cut_fields(state, ids)
+        state.candidates.append(
+            {
+                "id": cut_id,
+                "start_segment": start_segment,
+                "end_segment": end_segment,
+                **fields,
+                "title": "",
+                "hook": "",
+                "why": "",
+                "evidence": ids,
+                "origin": "user",
+                "status": "confirmed",
+                "decision_reason": cleaned_reason,
+            }
+        )
+        state.finalized = False
+        _persist_candidates(state)
+        return (
+            f"Created and confirmed {cut_id} (segments {start_segment}-{end_segment}) "
+            f"as requested: {cleaned_reason}"
+        )
+
+    def finalize_cuts() -> str:
+        """Write `cuts.json` from the cuts the user confirmed.
+
+        WHEN TO USE:
+        - After the user agrees with the confirmed selection and the cuts are
+          ready for the Rank agent.
+        - Again, if the user changes the selection after a previous finalize.
+
+        WHEN NOT TO USE:
+        - Never finalize without at least one confirmed cut.
+        """
+        confirmed = [c for c in state.candidates if c["status"] == "confirmed"]
+        if not confirmed:
+            raise ValueError("no confirmed cuts to finalize")
+        _persist_cuts(state)
+        state.finalized = True
+        ids = ", ".join(c["id"] for c in sorted(confirmed, key=lambda c: c["start_segment"]))
+        return f"Finalized {len(confirmed)} cut(s): {ids} -> {state.cuts_path}"
+
+    tools: dict[str, Callable[..., str]] = {
+        "propose_cut": propose_cut,
+        "update_cut": update_cut,
+        "decide_cut": decide_cut,
+        "create_cut": create_cut,
+        "finalize_cuts": finalize_cuts,
+    }
+    return tools, format_candidate_context(state)
 
 
-if __name__ == "__main__":
-    import sys
+def build_find_agent(
+    transcript_path: str | Path,
+    candidates_path: str | Path | None = None,
+    cuts_path: str | Path | None = None,
+    *,
+    provider: str | None = None,
+    model_id: str | None = None,
+) -> Agent:
+    """Build the Phase 8 Find Agent for a single chat turn.
 
-    from dotenv import load_dotenv
-
-    sys.stdout.reconfigure(encoding="utf-8")
-    load_dotenv()
-    transcript_path = sys.argv[1] if len(sys.argv) > 1 else "data/transcripts/breaking-bad.json"
-    provider = sys.argv[2] if len(sys.argv) > 2 else "ollama"
-    transcript_data = json.loads(Path(transcript_path).read_text(encoding="utf-8"))
-    found = find_candidates(transcript_data, provider=provider)
-    print("## CANDIDATES")
-    print(json.dumps(found, ensure_ascii=False, indent=2))
-    final = find_cuts(found, transcript_data, provider=provider)
-    print("## CUTS")
-    print(json.dumps(final, ensure_ascii=False, indent=2))
+    Stateless by design: call this again on every user message. The tools reload
+    the candidate state from `*.candidates.json` and `*.cuts.json`, and the
+    injected context reflects the current state of the run.
+    """
+    tools, context = build_find_tools(
+        transcript_path,
+        candidates_path=candidates_path,
+        cuts_path=cuts_path,
+    )
+    return Agent(
+        name=FIND_AGENT_NAME,
+        role=FIND_AGENT_ROLE,
+        model=build_model(provider, model_id=model_id),
+        instructions=FIND_AGENT_INSTRUCTIONS,
+        additional_context=context,
+        tools=[
+            tools["propose_cut"],
+            tools["update_cut"],
+            tools["decide_cut"],
+            tools["create_cut"],
+            tools["finalize_cuts"],
+        ],
+        telemetry=False,
+    )
