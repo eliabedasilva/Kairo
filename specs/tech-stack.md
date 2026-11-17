@@ -27,26 +27,20 @@
 
 - **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js.
 - **Back-end:** FastAPI in the thin adapter `src/kairo/api.py`, reusing the existing Python core; Uvicorn serves the ASGI app.
-- **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser. The existing video CLI remains unchanged.
+- **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
 - **Provider configuration:** centralized in `src/kairo/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
 ## Agent Frameworks and Providers
 
-- Agno is the agent framework for the four specialized agents (transcript review, `agent_find`, `agent_rank`, and `panels`) and the Phase 11 agent team.
+- Agno is the agent framework for the three specialized agents (transcript review, `agent_find`, and `panels`) and the Phase 10 agent team.
 - Each agent phase (Phases 7–10) delivers an Agno agent builder (`build_*_agent -> Agent`) with dedicated tools that consume and persist standardized JSON artifacts, and all agent roles and instructions are centralized in `src/kairo/prompts.py` in English.
 - Providers: OpenRouter (`baidu/ernie-5.5-flash-preview:free`, default LLM provider), Groq (`openai/gpt-oss-120b`), and Ollama (`gpt-oss:120b-cloud`). Active providers, model ids, default language (`en`), and credentials are configured through `src/kairo/settings.py` (`data/settings.json` with `.env` fallback).
-- Phases 7–10 define the individual agent contracts and quality criteria (transcript review in Phase 7, find in Phase 8, rank in Phase 9, and panels in Phase 10); Phase 11 defines the team coordination, roles, tools, and shared context.
-- The Phase 7 Transcript Review Agent proposes corrections as suggestions and applies only the changes the user approves or requests in chat, through a single apply tool. The original transcript is never modified. The agent is stateless: it is rebuilt on every chat message from `*.suggestions.json` / `*.reviewed.json` (no Agno session/database), with the current review state injected as context. The Phase 8 Find Agent follows the same propose/decide/finalize spirit (proposing cuts instead of rewriting text). Whether the pattern extends to Rank and Panels (Phases 9–10) remains an open decision for those phases.
-- The Agno agent team powers the chat-guided flow (Phase 12).
+- Phases 7–9 define the individual agent contracts and quality criteria (transcript review in Phase 7, find in Phase 8, and panels in Phase 9); Phase 10 defines the team coordination, roles, tools, and shared context.
+- The Phase 7 Transcript Review Agent proposes corrections as suggestions and applies only the changes the user approves or requests in chat, through a single apply tool. The original transcript is never modified. The agent is stateless: it is rebuilt on every chat message from `*.suggestions.json` / `*.reviewed.json` (no Agno session/database), with the current review state injected as context. The Phase 8 Find Agent follows the same propose/decide/finalize spirit (proposing cuts instead of rewriting text). Whether the pattern extends to Panels (Phase 9) remains an open decision for that phase.
+- The Agno agent team powers the chat-guided flow (Phase 11).
 - The legacy LangChain prototype was removed and is not a dependency or reference for the reworked agents.
-
-## CLI
-
-- `typer` remains as a technical/advanced interface, not the primary product experience.
-- Existing command shape: `kairo video.mp4 -o saida.png --grid 2x3 --provider ollama|openrouter|off`.
-- Type hints generate `--help` automatically. `argparse` and direct `click` usage were previously rejected in favor of Typer.
 
 ## Quality
 

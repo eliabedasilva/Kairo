@@ -21,7 +21,7 @@ Transcript → self-contained topic cuts via `create_agent`, persisted as JSON. 
 - `docs/review/fase3_cuts.json` and `docs/review/fase3_mrrobot_cuts.json` exist with 1–3 complete cuts of ~20–50s
 
 ## Out of scope
-- Final ranking + 6 captions (Phase 4), frames, final render, pipeline/CLI, Streamlit.
+- Final ranking + 6 captions (Phase 4, later removed), frames, final render, pipeline/CLI, Streamlit.
 - Video download, 2-hour videos/chunking, face detection.
 
 ## Open questions
