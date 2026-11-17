@@ -7,20 +7,20 @@ Align the source-of-truth specs with the local web app direction and establish a
 - Follow `specs/mission.md`, `specs/tech-stack.md`, and Phase 6 in `specs/roadmap.md`; update the first two where the old CLI/Streamlit MVP conflicts with the approved product direction.
 - Product direction confirmed by the owner: a locally run web app with its own front-end and back-end, designed for a single local user.
 - The app has a single **chat-guided flow**. The direct-generation flow that was planned in this phase was removed by the owner during the Phase 7 replanning; see the superseded note under Approved Decisions.
-- Agno is planned for the chat team's later phase (Phase 11). Agent roles and implementation details belong to their respective agent phases.
-- The existing core and CLI are available; the CLI is retained as a technical tool for development and advanced use, while the web app is the primary product experience.
+- Agno is planned for the chat team's later phase (Phase 10). Agent roles and implementation details belong to their respective agent phases.
+- The existing core is available; the web app is the primary product experience (the CLI was later removed in the rank/CLI replanning).
 
 ## Approved Decisions
 - Front-end: React + TypeScript + Vite.
 - Back-end: FastAPI, reusing the existing Python core.
 - ASGI server: Uvicorn.
-- Local launch: the separate `kairo-web` command starts the app, the back-end serves the built front-end, and the default browser opens; the existing video CLI remains unchanged.
+- Local launch: the separate `kairo-web` command starts the app, the back-end serves the built front-end, and the default browser opens.
 - Source layout: React app in `frontend/`; the thin FastAPI adapter in `src/kairo/api.py`.
 - Development mode: Vite and Uvicorn run as separate servers to provide front-end hot reload.
 - Front-end package manager: npm.
 - Front-end tests: Vitest + React Testing Library initially; consider browser end-to-end tests when the user flow is implemented.
 - DOM test environment: jsdom; FastAPI endpoint tests use httpx as a development dependency.
-- CLI: retain it as a technical tool for development and advanced use; the web app is the primary product experience.
+- CLI: (superseded) the CLI was later removed in the rank/CLI replanning; the web app is the primary product experience.
 - API keys: load them from a project-root `.env` file with `python-dotenv`'s `load_dotenv`; plaintext at rest is accepted for now. The existing `.gitignore` excludes `.env`, and `.env.example` provides a safe template.
 - **Superseded in the Phase 7 replanning:** the direct-generation job design approved here (REST `POST /api/jobs` with polling by job ID, current stage/elapsed time with approximate remaining time, per-image result URLs, in-memory job state, and files in `data/outputs/` with manual cleanup) was dropped when the owner removed the direct-generation flow. Kairo now has a single chat-guided flow; no job/polling API is planned and chat-specific contracts are deferred to the chat phase.
 
@@ -50,9 +50,9 @@ Align the source-of-truth specs with the local web app direction and establish a
 - Verify API keys are not committed, exposed in browser responses, or written to logs.
 
 ## Out of scope
-- Implementing or migrating `agent_find` / `agent_rank`; see Phases 8 and 9.
-- Designing or implementing the Agno team; see Phase 11.
-- Implementing the chat-guided user flow; see Phase 12.
+- Implementing or migrating `agent_find`; see Phase 8.
+- Designing or implementing the Agno team; see Phase 10.
+- Implementing the chat-guided user flow; see Phase 11.
 - Authentication, multi-user support, cloud deployment, distributed queues, or scale architecture.
 
 ## Done

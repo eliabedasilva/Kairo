@@ -30,15 +30,14 @@ Alignment mockups:
 
 ## Users
 1. **Content creators:** podcasters, clip channels, social media managers — they need volume without manual editing.
-2. **Developers:** use the CLI as a technical/advanced interface or refer to the project as an open-source transcription → selection → rendering pipeline.
+2. **Developers:** refer to the project as an open-source transcription → review → cut → panels pipeline.
 
 ## MVP Scope
 Deliverables:
 1. **Local web app:** React + TypeScript + Vite front-end with a FastAPI back-end, launched locally with one command that opens the browser.
-   - **Chat-guided flow:** discuss the transcript, cuts, ranking, and panels with the Agno team, review and approve or override the agents' suggestions, and guide which cuts should be generated.
-2. **Core CLI:** `kairo video.mp4 -o saida.png` as a technical/advanced interface.
-3. **Provider configuration:** API keys loaded by the back-end from a project-root `.env` file using `load_dotenv`; plaintext at rest is accepted for now. `.env` is excluded from version control and keys are not returned to the front-end or written to logs.
-4. **Examples and README:** input/output examples plus installation, local configuration, usage, architecture, limitations, and roadmap.
+   - **Chat-guided flow:** discuss the transcript, cuts, and panels with the Agno team, review and approve or override the agents' suggestions, and guide which cuts should be generated.
+2. **Provider configuration:** API keys loaded by the back-end from a project-root `.env` file using `load_dotenv`; plaintext at rest is accepted for now. `.env` is excluded from version control and keys are not returned to the front-end or written to logs.
+3. **Examples and README:** input/output examples plus installation, local configuration, usage, architecture, limitations, and roadmap.
 
 Out of scope for the MVP:
 - YouTube/TikTok downloads, 2-hour videos, authentication, database, queue, multi-user support, advanced visual editor, multi-tenant/cloud deployment, mobile app.
@@ -48,9 +47,8 @@ Out of scope for the MVP:
 - [ ] The caption matches the frame timestamp (±0.5s)
 - [ ] The story has a hook in panel 1 and a closing beat in panel 6 (human evaluation)
 - [ ] A clean local setup can launch the app with one command and open the browser
-- [ ] The chat-guided flow lets the user discuss the transcript, cuts, and ranking, review and approve or override the agents' suggestions, and guide which cuts are generated
+- [ ] The chat-guided flow lets the user discuss the transcript, cuts, and panels, review and approve or override the agents' suggestions, and guide which cuts are generated
 - [ ] Provider keys load from `.env` on the back-end, stay out of version control, and are not exposed in front-end responses or logs
-- [ ] The CLI remains usable as a technical/advanced interface
 - [ ] The README documents installation, local configuration, the chat-guided flow, output, and architecture
 
 ## Principles

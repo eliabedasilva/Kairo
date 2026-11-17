@@ -1,10 +1,12 @@
-# Phase 5 — Pipeline + CLI (with cut selection)
+# Phase 5 — Pipeline + CLI (removed)
+
+> **Removed in the rank/CLI replanning.** The one-shot pipeline and the CLI no longer exist; `src/kairo/frames.py` remains and is used by the Panels/render path. This plan is kept as historical context only.
 
 ## Goal
 Connect everything in 1 command: video → 2x3 PNG, with cut selection and face-aware crop. Done for roadmap Phase 5.
 
 ## Context
-- See `specs/mission.md` (2x3 output), `specs/roadmap.md` Phase 5, and `specs/phase-3-agent-find/plan.md` + `specs/phase-4-agent-rank/plan.md`.
+- See `specs/mission.md` (2x3 output), `specs/roadmap.md` Phase 5, and `specs/phase-3-agent-find/plan.md`.
 - Locked decisions with the owner: 1) `run(video, grid=2x3, provider, cut=winner|id|all)`. 2) CLI default lists cuts + generates winner, `--cut <id>`, `--all`. 3) `frames.py` with built-in Haar face detection + center-crop fallback, no new dependencies. 4) `.env.example` with `KAIRO_OLLAMA_MODEL` / `OPENROUTER_API_KEY` / `KAIRO_OPENROUTER_MODEL`.
 
 ## Tasks

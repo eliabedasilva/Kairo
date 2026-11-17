@@ -18,7 +18,7 @@ Build the Transcript Review Agent: review raw ASR transcripts, propose conservat
   8. **Stateless agent (chosen after the first real-data run):** the agent is rebuilt from scratch on every chat message. `build_transcript_tools` rehydrates its state from `*.suggestions.json` and `*.reviewed.json`, and `additional_context` carries a dynamic `REVIEW STATE` block listing active `segment_id`s and existing suggestions. No Agno `session_id`/`db` is used; the JSON artifacts are the single source of truth. Stable `segment_id`s are recovered from `reviewed.json` by matching the immutable `(start, end)` pair against the original transcript, so the public `[{start, end, text}]` contract is preserved. If this approach still produces errors on the new run, an Agno session/database is the fallback to evaluate.
   9. **Simplified `apply_change` (chosen after the stateless run's Groq 400):** signature is `apply_change(segment_id, reason, source, new_text=None)`. For `source='agent_suggestion:<id>'` the tool applies the exact `proposed_text` already stored in the suggestion, so the model never re-types accented text. `new_text` is only needed for `user_request` edits (omit it for a deletion). A `new_text` that diverges from the stored `proposed_text` is rejected.
   10. **Default LLM provider switched to OpenRouter** (`baidu/ernie-5.5-flash-preview:free`): owner decision applied in `src/kairo/settings.py`, `.env.example`, `specs/tech-stack.md`, and `tests/test_settings.py`. Groq and Ollama remain opt-in.
-- **Open decision (postponed):** the Find Agent (Phase 8) was confirmed to follow the propose/decide pattern; whether it also extends to Rank and Panels (Phases 9–10) is still undecided.
+- **Open decision (postponed):** the Find Agent (Phase 8) was confirmed to follow the propose/decide pattern; whether it also extends to Panels (Phase 9) is still undecided.
 
 ## Tasks
 - [x] 1. **Transcription engine, centralized settings & dependencies** — remove `faster-whisper` from `pyproject.toml` and update `specs/tech-stack.md`; create `src/kairo/settings.py` (`data/settings.json` persistence with `arg > settings.json > env > default` precedence); wire `src/kairo/providers.py` and `src/kairo/transcribe.py` (`openai-whisper` local + Groq cloud ASR) to settings; update `tests/test_transcribe.py`, `tests/test_providers.py`, and add `tests/test_settings.py` and `.env.example`. Touches: `pyproject.toml`, `.env.example`, `specs/tech-stack.md`, `src/kairo/settings.py`, `src/kairo/providers.py`, `src/kairo/transcribe.py`, `tests/`.
@@ -32,13 +32,13 @@ Build the Transcript Review Agent: review raw ASR transcripts, propose conservat
 - `poetry run ruff check src tests`
 - `git diff --check`
 - Real transcripts reviewed and approved against the phase criteria: no invented plausible replacements, protected dialogue intact, low-narrative deletion suggestions present, user-requested changes applied literally, **and no orphan `pending` suggestions or duplicated proposals after the stateless rebuild**
-- `specs/roadmap.md` contains no direct-generation flow and ends at Phase 13
+- `specs/roadmap.md` contains no direct-generation flow and ends at Phase 12
 
 ## Out of scope
-- Presenting/approving suggestions in the UI and the chat-guided flow itself (Phase 12).
-- Composing the Agno team (Phase 11).
-- Deciding whether the propose/apply pattern extends to Rank and Panels (Phases 9–10); the Find Agent (Phase 8) has already adopted it.
-- Cut discovery (`agent_find`, Phase 8), ranking (`agent_rank`, Phase 9), panels (`panels`, Phase 10), and rewiring the full pipeline.
+- Presenting/approving suggestions in the UI and the chat-guided flow itself (Phase 11).
+- Composing the Agno team (Phase 10).
+- Deciding whether the propose/apply pattern extends to Panels (Phase 9); the Find Agent (Phase 8) has already adopted it.
+- Cut discovery (`agent_find`, Phase 8), panels (`panels`, Phase 9), and rewiring the agents into the team.
 - Re-transcribing the real videos, rendering PNGs, or any direct-generation flow.
 
 ## Validation result (Task 5)
