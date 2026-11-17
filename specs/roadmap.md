@@ -67,12 +67,12 @@ Phases 0–5 record the foundation already built. The following phases replace t
 - [ ] validate behavior with fake tests and real transcripts
 - **Done:** the agent proposes review suggestions, applies only the changes the user approves or requests, and preserves segment alignment for downstream steps.
 
-## Phase 8 — Find Agent Rework
-**Goal:** rework the cut discovery agent to identify coherent story cuts from the transcript.
-- [ ] define the diagnosis, quality criteria, and contracts in this phase's plan
-- [ ] rework `agent_find` according to this phase's plan
+## Phase 8 — Find Agent
+**Goal:** build the cut discovery agent that proposes coherent story cuts for the user to review and confirm.
+- [ ] define the propose/confirm contracts, quality criteria, and artifacts in this phase's plan
+- [ ] implement the Find Agent (builder + tools) according to this phase's plan
 - [ ] validate behavior with fake tests and real transcripts
-- **Done:** `agent_find` reliably produces candidate cuts that meet this phase's quality criteria.
+- **Done:** the Find Agent proposes cuts, applies the user's selections, and finalizes cuts that meet this phase's quality criteria.
 
 ## Phase 9 — Rank Agent Rework
 **Goal:** rework the ranking agent to evaluate and order candidate cuts.
