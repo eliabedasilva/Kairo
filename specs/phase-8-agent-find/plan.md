@@ -20,16 +20,23 @@ Build the Find Agent: read the reviewed transcript, propose coherent story cuts,
   10. **Provider:** OpenRouter default (`baidu/ernie-5.5-flash-preview:free`), Groq/Ollama opt-in, through `src/kairo/settings.py`.
   11. **Anti-hallucination guardrail:** `evidence` is a list of `segment_id`s that must exist and fall inside the proposed range; the code rejects a cut whose evidence does not match, so an invented arc cannot be finalized silently.
   12. **Shared segment utilities (recommended, confirm in Task 1):** extract `load_transcript_file`, `format_numbered_transcript`, `rehydrate_segments`, `segment_text`, and `segment_times` into `src/kairo/segments.py`, consumed by `agent_transcript.py`, `agent_find.py`, and `panels.py`. Alternative: duplicate the helpers inside `agent_find.py`.
+- Confirmed in Task 1:
+  13. **`src/kairo/segments.py`** now owns `load_transcript_file`, `format_numbered_transcript`, `rehydrate_segments`, `resolve_transcript_path`, `active_ids`, `slice_segments`, `segment_text`, and `segment_times`; `agent_transcript.py`, `agent_find.py`, and `panels.py` consume it.
+  14. **`evidence` is mandatory** (`list[int]`, non-empty) and every id must fall inside the proposed range.
+  15. **Immediate validation:** `>= 6` active segments, inverted/invalid ranges, and duplicate ranges are rejected by `propose_cut` / `update_cut` / `create_cut`; duration 20-60s is only reported, never blocked.
+  16. **State transitions:** `update_cut` only on `proposed`; `decide_cut` can flip `confirmed <-> discarded`; `finalize_cuts` can be re-run, and any change marks the run as not finalized.
+  17. **Candidate hard cap of 5** enforced by `propose_cut` and `create_cut`.
+  18. **Legacy find agent removed:** `find_candidates`, `find_cuts`, `build_blocks`, `save_candidates`, the two-pass schemas, and `tests/test_agent_find.py` were deleted. `pipeline.py`, `cli.py`, and `tests/test_pipeline.py` are intentionally left broken by owner decision and will be handled in future replannings.
 - **Open decision (later phases):** whether the propose/decide pattern extends to Rank (Phase 9) and Panels (Phase 10).
 
 ## Tasks
-- [ ] 1. **Agent design & contracts (owner-guided)** — confirm the five tools' signatures, artifact fields, code-owned text/time rules, the `evidence` guardrail, and the shared `segments.py` extraction. Touches: `specs/phase-8-agent-find/plan.md`, `specs/roadmap.md`, `specs/tech-stack.md`, `specs/phase-7-transcript-review/plan.md`.
-- [ ] 2. **Implement Find Agent** — add `FIND_AGENT_*` to `src/kairo/prompts.py`; create `src/kairo/agent_find.py` with `build_find_agent`, `build_find_tools`, the five tools, artifact persistence, stateless rehydration, and the dynamic `CANDIDATE STATE` context; add the shared `src/kairo/segments.py` and rewire `agent_transcript.py` and `panels.py` to it. Touches: `src/kairo/prompts.py`, `src/kairo/agent_find.py`, `src/kairo/segments.py`, `src/kairo/agent_transcript.py`, `src/kairo/panels.py`.
-- [ ] 3. **Automated fake tests** — cover tool guardrails (invalid/duplicate ranges, <6 segments, bad evidence), status lifecycle, `create_cut` as a user request, `finalize_cuts` only writing confirmed cuts, stateless rebuild without duplication, input immutability, and builder wiring with a fake model. Touches: `tests/test_agent_find.py`, `tests/test_agent_transcript.py`.
-- [ ] 4. **Real-data validation** — run the timed chat scan on `breaking-bad` and `mr-robot` with the reviewed transcripts and the OpenRouter default, rebuild the agent between turns, confirm/discard/adjust some cuts, finalize, and inspect `*.candidates.json` / `*.cuts.json`. Touches: `data/transcripts/` (local).
+- [x] 1. **Agent design & contracts (owner-guided)** — confirm the five tools' signatures, artifact fields, code-owned text/time rules, the `evidence` guardrail, and the shared `segments.py` extraction. Touches: `specs/phase-8-agent-find/plan.md`, `specs/roadmap.md`, `specs/tech-stack.md`, `specs/phase-7-transcript-review/plan.md`.
+- [x] 2. **Implement Find Agent** — add `FIND_AGENT_*` to `src/kairo/prompts.py`; create `src/kairo/agent_find.py` with `build_find_agent`, `build_find_tools`, the five tools, artifact persistence, stateless rehydration, and the dynamic `CANDIDATE STATE` context; add the shared `src/kairo/segments.py` and rewire `agent_transcript.py` and `panels.py` to it; remove the legacy one-shot find implementation and its tests. Touches: `src/kairo/prompts.py`, `src/kairo/agent_find.py`, `src/kairo/segments.py`, `src/kairo/agent_transcript.py`, `src/kairo/panels.py`, `tests/test_agent_find.py` (deleted).
+- [x] 3. **Automated fake tests** — cover tool guardrails (invalid/duplicate ranges, <6 segments, bad evidence), status lifecycle, `create_cut` as a user request, `finalize_cuts` only writing confirmed cuts, stateless rebuild without duplication, input immutability, reviewed-transcript preference, and builder wiring with a fake model. Touches: `tests/test_find_agent.py`, `tests/test_agent_transcript.py`.
+- [x] 4. **Real-data validation** — run the timed chat scan on `breaking-bad` and `mr-robot` with the reviewed transcripts, rebuild the agent between turns, confirm/discard/adjust some cuts, finalize, and inspect `*.candidates.json` / `*.cuts.json`. Use Groq while the OpenRouter key is expired, and re-run with the default once the key is renewed. Touches: `data/transcripts/` (local).
 
 ## Validate
-- `poetry run pytest -q` → green, with no model downloads or external API calls
+- `poetry run pytest -q --ignore=tests/test_pipeline.py` → green, with no model downloads or external API calls (`tests/test_pipeline.py` is intentionally broken until the pipeline replanning)
 - `poetry run ruff check src tests`
 - `git diff --check`
 - `*.cuts.json` contains only confirmed cuts; every cut has >= 6 segments, valid `segment_id`s, ordered ranges, text matching the transcript verbatim, and no duplicate ranges
@@ -42,3 +49,13 @@ Build the Find Agent: read the reviewed transcript, propose coherent story cuts,
 - Re-transcribing the real videos, rendering PNGs, or 2-hour videos/chunking/batch processing.
 - Revisiting the inherited quality criteria beyond what this phase's validation reveals.
 - Legacy one-shot `pipeline.py` / `cli.py` and their tests; they are deferred to future replannings.
+
+## Validation result (Task 4)
+- Groq run with `provider='groq'` (OpenRouter key was expired): **524.63s total (8.74 min)**, 87.44s average per turn.
+- `breaking-bad`: 3 proposals (19s / 32s / 32s); C1 trimmed to 1-7 and confirmed; C2/C3 discarded; user cut C4 (0-6) confirmed. Final `cuts.json`: C4 + C1. Original and reviewed transcripts unchanged.
+- `mr-robot`: 3 proposals (30s / 73s / 29s, one 429 retried successfully); C1 trimmed to 9-14 and confirmed; C2/C3 discarded; user cut C4 (0-5) confirmed. Final `cuts.json`: C4 + C1. Original and reviewed unchanged.
+- Owner accepted the result for now: the user can steer the agent to get the expected output in chat.
+- Accepted caveats: the 20-60s duration is a preference and was not strictly followed (73s and 9-19s cuts); the script's user requests produced overlapping confirmed cuts; one Groq 400 `output_parse_failed` happened after `finalize_cuts` (the artifact was written correctly).
+- The OpenRouter default will be re-run on `breaking-bad` once its API key is renewed (see follow-up run).
+- Follow-up re-run on `breaking-bad` with the OpenRouter default: **62.00s total (1.03 min)**, 20.67s average per turn (35.62s / 15.56s / 10.80s). 3 proposals of 49s / 20s / 26s, all inside the 20-60s preference; C1 trimmed to 12-24 and confirmed; C2/C3 discarded; user cut C4 (0-6) confirmed. Final `cuts.json`: C4 + C1. No 429/400 or parse errors; original and reviewed transcripts unchanged.
+- `tests/test_pipeline.py` remains intentionally broken until the pipeline replanning.
