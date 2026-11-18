@@ -27,7 +27,7 @@ Build the Find Agent: read the reviewed transcript, propose coherent story cuts,
   16. **State transitions:** `update_cut` only on `proposed`; `decide_cut` can flip `confirmed <-> discarded`; `finalize_cuts` can be re-run, and any change marks the run as not finalized.
   17. **Candidate hard cap of 5** enforced by `propose_cut` and `create_cut`.
   18. **Legacy find agent removed:** `find_candidates`, `find_cuts`, `build_blocks`, `save_candidates`, the two-pass schemas, and `tests/test_agent_find.py` were deleted. The legacy one-shot pipeline/CLI (`pipeline.py`, `cli.py`, `tests/test_pipeline.py`) were also removed in the rank/CLI replanning.
-- **Open decision (later phases):** whether the propose/decide pattern extends to Panels (Phase 9).
+- **Later phases:** the Panels Agent (Phase 9) was also confirmed to follow the stateless propose/decide/finalize pattern (`src/kairo/agent_panels.py`).
 
 ## Tasks
 - [x] 1. **Agent design & contracts (owner-guided)** — confirm the five tools' signatures, artifact fields, code-owned text/time rules, the `evidence` guardrail, and the shared `segments.py` extraction. Touches: `specs/phase-8-agent-find/plan.md`, `specs/roadmap.md`, `specs/tech-stack.md`, `specs/phase-7-transcript-review/plan.md`.
