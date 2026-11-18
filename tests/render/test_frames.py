@@ -1,8 +1,8 @@
 import numpy as np
 from PIL import Image
 
-import kairo.frames as frames_mod
-from kairo.frames import (
+import kairo.render.frames as frames_mod
+from kairo.render.frames import (
     _load_cascade,
     extract_best_frame,
     extract_square_frame,

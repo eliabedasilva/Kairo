@@ -3,13 +3,13 @@ from pathlib import Path
 
 import pytest
 
-import kairo.agent_transcript as atmod
-from kairo.agent_transcript import (
+import kairo.agents.agent_transcript as atmod
+from kairo.agents.agent_transcript import (
     build_transcript_review_agent,
     build_transcript_tools,
     format_numbered_transcript,
 )
-from kairo.prompts import (
+from kairo.agents.prompts import (
     TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS,
     TRANSCRIPT_REVIEW_AGENT_NAME,
     TRANSCRIPT_REVIEW_AGENT_ROLE,

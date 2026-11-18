@@ -3,10 +3,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import kairo.settings as smod
-import kairo.transcribe as tmod
-from kairo.settings import Settings, save_settings
-from kairo.transcribe import transcribe
+import kairo.config.settings as smod
+import kairo.transcript.transcribe as tmod
+from kairo.config.settings import Settings, save_settings
+from kairo.transcript.transcribe import transcribe
 
 
 class _FakeWhisperASR:

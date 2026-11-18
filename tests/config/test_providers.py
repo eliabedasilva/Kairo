@@ -2,9 +2,9 @@ from pathlib import Path
 
 import pytest
 
-import kairo.providers as pmod
-from kairo.providers import build_model
-from kairo.settings import Settings, save_settings
+import kairo.config.providers as pmod
+from kairo.config.providers import build_model
+from kairo.config.settings import Settings, save_settings
 
 
 def test_build_model_unknown_provider(tmp_path: Path, monkeypatch):
@@ -28,7 +28,7 @@ def test_build_model_groq_requires_key(monkeypatch):
 
 
 def test_build_model_ollama_uses_env_model(tmp_path: Path, monkeypatch):
-    import kairo.settings as smod
+    import kairo.config.settings as smod
 
     monkeypatch.setattr(smod, "DEFAULT_SETTINGS_PATH", tmp_path / "missing.json")
     monkeypatch.setenv("KAIRO_OLLAMA_MODEL", "custom:1b")
@@ -37,7 +37,7 @@ def test_build_model_ollama_uses_env_model(tmp_path: Path, monkeypatch):
 
 
 def test_build_model_uses_settings_json_when_args_omitted(tmp_path: Path, monkeypatch):
-    import kairo.settings as smod
+    import kairo.config.settings as smod
 
     settings_path = tmp_path / "settings.json"
     monkeypatch.setattr(smod, "DEFAULT_SETTINGS_PATH", settings_path)

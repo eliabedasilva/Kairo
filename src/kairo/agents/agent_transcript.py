@@ -12,13 +12,13 @@ from pathlib import Path
 
 from agno.agent import Agent
 
-from kairo.prompts import (
+from kairo.agents.prompts import (
     TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS,
     TRANSCRIPT_REVIEW_AGENT_NAME,
     TRANSCRIPT_REVIEW_AGENT_ROLE,
 )
-from kairo.providers import build_model
-from kairo.segments import (
+from kairo.config.providers import build_model
+from kairo.transcript.segments import (
     format_numbered_transcript,
     load_transcript_file,
     rehydrate_segments,

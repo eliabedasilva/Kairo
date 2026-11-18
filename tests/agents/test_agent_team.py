@@ -6,17 +6,17 @@ import pytest
 from agno.models.ollama import Ollama
 from agno.team import TeamMode
 
-import kairo.agent_find as fmod
-import kairo.agent_panels as pmod
-import kairo.agent_team as tmod
-import kairo.agent_transcript as rmod
-from kairo.agent_team import (
+import kairo.agents.agent_find as fmod
+import kairo.agents.agent_panels as pmod
+import kairo.agents.agent_team as tmod
+import kairo.agents.agent_transcript as rmod
+from kairo.agents.agent_team import (
     build_kairo_team,
     format_team_context,
     load_team_state,
     run_team_turn,
 )
-from kairo.prompts import (
+from kairo.agents.prompts import (
     FIND_AGENT_NAME,
     KAIRO_TEAM_INSTRUCTIONS,
     KAIRO_TEAM_NAME,

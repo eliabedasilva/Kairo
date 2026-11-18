@@ -5,6 +5,33 @@
 - Python >=3.12, Poetry, `src/` layout (`tool.poetry.packages = [{include="kairo", from="src"}]`).
 - Development target: Windows + CPU. No GPU is required.
 
+### Source layout
+```
+src/kairo/
+  __init__.py
+  api/                # FastAPI back-end (thin adapter over the core)
+    __init__.py       #   re-exports `main` for the `kairo-web` entry point
+    app.py            #   ASGI app, static mount, `kairo-web` launcher
+    routes/           #   one module per route group
+      health.py
+  agents/             # Agno agents, prompts, and the composed team
+    agent_transcript.py
+    agent_find.py
+    agent_panels.py
+    agent_team.py
+    prompts.py
+  transcript/         # audio -> timestamped segments
+    transcribe.py
+    segments.py       #   shared segment utilities used by the agents
+  render/             # frames -> 2x3 grid
+    frames.py
+    grid.py
+  config/             # local settings and provider factories
+    settings.py
+    providers.py
+```
+Rules of thumb: `api/` only adapts HTTP to the core; `agents/` holds every Agno agent and their English prompts; `transcript/` and `render/` are pure core; `config/` is the only place that reads credentials or builds models.
+
 ### `openai-whisper` and Groq ASR — timestamped transcription
 **Why:** standard `openai-whisper` is the local default (100% local, no API key or per-minute cost), while Groq ASR (`whisper-large-v3-turbo` by default) is supported as an opt-in cloud provider for fast cloud runs.
 - Both providers return `segments: {start, end, text}`, the basis for selecting utterances and extracting frames.
@@ -26,17 +53,17 @@
 ## Local Web App (approved)
 
 - **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js.
-- **Back-end:** FastAPI in the thin adapter `src/kairo/api.py`, reusing the existing Python core; Uvicorn serves the ASGI app.
+- **Back-end:** FastAPI in the thin adapter `src/kairo/api/app.py`, reusing the existing Python core; Uvicorn serves the ASGI app.
 - **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
-- **Provider configuration:** centralized in `src/kairo/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs.
+- **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
 ## Agent Frameworks and Providers
 
-- Agno is the agent framework for the three specialized agents (`agent_transcript`, `agent_find`, and `agent_panels`) and the Phase 10 agent team.
-- Each agent phase (Phases 7–10) delivers an Agno agent builder (`build_*_agent -> Agent`) with dedicated tools that consume and persist standardized JSON artifacts, and all agent roles and instructions are centralized in `src/kairo/prompts.py` in English.
-- Providers: OpenRouter (`baidu/ernie-5.5-flash-preview:free`, default LLM provider), Groq (`openai/gpt-oss-120b`), and Ollama (`gpt-oss:120b-cloud`). Active providers, model ids, default language (`en`), and credentials are configured through `src/kairo/settings.py` (`data/settings.json` with `.env` fallback).
+- Agno is the agent framework for the three specialized agents (`agents/agent_transcript.py`, `agents/agent_find.py`, and `agents/agent_panels.py`) and the Phase 10 agent team.
+- Each agent phase (Phases 7–10) delivers an Agno agent builder (`build_*_agent -> Agent`) with dedicated tools that consume and persist standardized JSON artifacts, and all agent roles and instructions are centralized in `src/kairo/agents/prompts.py` in English.
+- Providers: OpenRouter (`baidu/ernie-5.5-flash-preview:free`, default LLM provider), Groq (`openai/gpt-oss-120b`), and Ollama (`gpt-oss:120b-cloud`). Active providers, model ids, default language (`en`), and credentials are configured through `src/kairo/config/settings.py` (`data/settings.json` with `.env` fallback).
 - Phases 7–9 define the individual agent contracts and quality criteria (transcript review in Phase 7, find in Phase 8, and panels in Phase 9); Phase 10 defines the team coordination, roles, tools, and shared context.
 - The Phase 7 Transcript Review Agent proposes corrections as suggestions and applies only the changes the user approves or requests in chat, through a single apply tool. The original transcript is never modified. The agent is stateless: it is rebuilt on every chat message from `*.suggestions.json` / `*.reviewed.json` (no Agno session/database), with the current review state injected as context. The Phase 8 Find Agent and the Phase 9 Panels Agent follow the same stateless propose/decide/finalize pattern (proposing cuts and 6-panel grids instead of rewriting text).
 - The Agno agent team powers the chat-guided flow (Phase 11).

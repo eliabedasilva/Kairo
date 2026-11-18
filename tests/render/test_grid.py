@@ -1,7 +1,7 @@
 import pytest
 from PIL import Image
 
-from kairo.render import render_grid
+from kairo.render.grid import render_grid
 
 
 def _solid(color: tuple[int, int, int]) -> Image.Image:

@@ -13,22 +13,26 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+from kairo.api.routes import health_router
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 HOST = "127.0.0.1"
 PORT = 8000
 
-app = FastAPI(title="Kairo")
+
+def create_app() -> FastAPI:
+    """Build the ASGI app: JSON routes first, then the built front-end."""
+    application = FastAPI(title="Kairo")
+    application.include_router(health_router)
+    if FRONTEND_DIST.is_dir():
+        application.mount(
+            "/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend"
+        )
+    return application
 
 
-@app.get("/api/health", tags=["health"])
-def health() -> dict[str, str]:
-    """Report that the local API is ready."""
-    return {"status": "ok"}
-
-
-if FRONTEND_DIST.is_dir():
-    app.mount("/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend")
+app = create_app()
 
 
 def _open_browser_when_ready(url: str, timeout: float = 15.0) -> None:

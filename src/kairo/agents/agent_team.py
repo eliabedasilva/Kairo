@@ -10,10 +10,10 @@ from pathlib import Path
 
 from agno.team import Team, TeamMode
 
-from kairo.agent_find import build_find_agent
-from kairo.agent_panels import build_panels_agent
-from kairo.agent_transcript import build_transcript_review_agent
-from kairo.prompts import (
+from kairo.agents.agent_find import build_find_agent
+from kairo.agents.agent_panels import build_panels_agent
+from kairo.agents.agent_transcript import build_transcript_review_agent
+from kairo.agents.prompts import (
     FIND_AGENT_NAME,
     KAIRO_TEAM_INSTRUCTIONS,
     KAIRO_TEAM_NAME,
@@ -21,8 +21,8 @@ from kairo.prompts import (
     PANELS_AGENT_NAME,
     TRANSCRIPT_REVIEW_AGENT_NAME,
 )
-from kairo.providers import build_model
-from kairo.segments import load_transcript_file, rehydrate_segments
+from kairo.config.providers import build_model
+from kairo.transcript.segments import load_transcript_file, rehydrate_segments
 
 __all__ = [
     "build_kairo_team",

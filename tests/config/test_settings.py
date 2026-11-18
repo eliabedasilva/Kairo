@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from kairo.settings import (
+from kairo.config.settings import (
     DEFAULT_LANGUAGE,
     DEFAULT_LLM_PROVIDER,
     DEFAULT_OPENROUTER_MODEL,

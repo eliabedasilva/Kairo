@@ -3,13 +3,13 @@ from pathlib import Path
 
 import pytest
 
-import kairo.agent_panels as pmod
-from kairo.agent_panels import (
+import kairo.agents.agent_panels as pmod
+from kairo.agents.agent_panels import (
     PANELS_COUNT,
     build_panels_agent,
     build_panels_tools,
 )
-from kairo.prompts import (
+from kairo.agents.prompts import (
     PANELS_AGENT_INSTRUCTIONS,
     PANELS_AGENT_NAME,
     PANELS_AGENT_ROLE,
