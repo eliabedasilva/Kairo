@@ -68,8 +68,8 @@ Phases 0–5 record the foundation already built. The following phases replace t
 ## Phase 9 — Panels Agent
 **Goal:** build the agent responsible for turning a selected cut into the six 2x3 grid panels and captions.
 - [x] define the panel selection criteria, caption rules, and contracts in this phase's plan
-- [ ] implement and refine the panels agent according to this phase's plan
-- [ ] validate behavior with fake tests and real cuts
+- [x] implement and refine the panels agent according to this phase's plan
+- [x] validate behavior with fake tests and real cuts
 - **Done:** the panels agent produces six timestamped panels with captions ready for rendering.
 
 ## Phase 10 — Agent Team
