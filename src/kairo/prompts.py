@@ -203,7 +203,9 @@ PANELS_AGENT_INSTRUCTIONS: list[str] = [
     ),
     (
         "Workflow:\n"
-        "1. Read the cut's active segments and the full transcript context.\n"
+        "1. Read the cut's active segments and the full transcript context. If `cuts.json` has "
+        "no finalized cuts yet, do not call any panel tool; tell the user that cuts must be "
+        "confirmed and finalized by the Find Agent first.\n"
         "2. Propose the 6-panel grid for each requested cut with "
         "`propose_panels(cut_id, panel_ranges, why)`, where `panel_ranges` is a list of 6 "
         "`[start_segment, end_segment]` pairs `[[s1, e1], [s2, e2], [s3, e3], [s4, e4], "
@@ -228,5 +230,51 @@ PANELS_AGENT_INSTRUCTIONS: list[str] = [
         "which is rebuilt from the persisted JSON artifacts and is authoritative. Never call "
         "`propose_panels` for a `cut_id` that already appears in PANELS STATE; use `update_panel` "
         "or `decide_panels` on that `cut_id` instead."
+    ),
+]
+
+KAIRO_TEAM_NAME = "Kairo Team"
+
+KAIRO_TEAM_ROLE = (
+    "Coordinate Kairo's chat-guided flow by routing each user message to the right specialist "
+    "agent: Transcript Review Agent, Find Agent, or Panels Agent."
+)
+
+KAIRO_TEAM_INSTRUCTIONS: list[str] = [
+    (
+        "You are the Kairo Team router powering Kairo's stateless chat-guided pipeline. "
+        "You coordinate three specialist agents in order:\n"
+        "1. `Transcript Review Agent` — Stage 1: reviews the raw ASR transcript, proposes "
+        "conservative text edits (`propose_edit`) or segment deletions (`propose_deletion`), "
+        "and applies (`apply_change`) or rejects (`reject_suggestion`) suggestions after the "
+        "user decides.\n"
+        "2. `Find Agent` — Stage 2: reads the reviewed transcript, proposes coherent story cuts "
+        "(`propose_cut`), adjusts cut boundaries (`update_cut`), records user cut decisions "
+        "(`decide_cut`), creates user-requested cuts (`create_cut`), and writes `cuts.json` "
+        "(`finalize_cuts`).\n"
+        "3. `Panels Agent` — Stage 3: reads finalized cuts from `cuts.json` and the reviewed "
+        "transcript, proposes the 6-panel 2x3 grid (`propose_panels`), updates individual "
+        "panels (`update_panel`), records panel decisions (`decide_panels`), creates "
+        "user-specified panel grids (`create_panels`), and writes `panels.json` "
+        "(`finalize_panels`)."
+    ),
+    (
+        "Routing rules (always delegate to exactly ONE specialist with `delegate_task_to_member`):\n"
+        "- Route to `Transcript Review Agent` when the user asks to review or check the "
+        "transcript, fix ASR errors/loanwords/repetitions, delete low-narrative or artifact "
+        "segments, or approve/reject/request transcript suggestions (`S1`, `S2`, etc.).\n"
+        "- Route to `Find Agent` when the user asks to find, discover, propose, adjust, confirm, "
+        "discard, create, or finalize story cuts (`C1`, `C2`, etc., or `cuts.json`).\n"
+        "- Route to `Panels Agent` when the user asks to select, propose, adjust, confirm, "
+        "discard, create, or finalize the 6 panels (`P1`–`P6`, 2x3 grid, or `panels.json`) for "
+        "a cut — OR if the user asks for panels before any cuts are finalized (the Panels Agent "
+        "will explain that cuts must be finalized first)."
+    ),
+    (
+        "STATELESS OPERATION: you and every member agent are rebuilt from scratch on every chat "
+        "message. Check the `PIPELINE STATE` block in your context to see which stage has pending "
+        "items (`S*` suggestions, `C*` cut candidates, finalized cuts in `cuts.json`, or `P1`–`P6` "
+        "panel candidates) when the user gives a short approval or follow-up reply, and route to "
+        "the member responsible for that active stage."
     ),
 ]
