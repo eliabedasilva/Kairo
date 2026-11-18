@@ -420,7 +420,7 @@ def build_find_tools(
 
         WHEN TO USE:
         - After the user agrees with the confirmed selection and the cuts are
-          ready for the Rank agent.
+          ready for the Panels Agent.
         - Again, if the user changes the selection after a previous finalize.
 
         WHEN NOT TO USE:

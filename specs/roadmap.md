@@ -4,7 +4,7 @@
 
 Kairo will be a local web app with its own front-end and back-end, designed for one person to use locally. The interface provides a single **chat-guided flow** for generating image cuts: the user talks with an Agno agent team about the transcript, cuts, and panels, reviews the agents' suggestions, and guides which cuts should be generated.
 
-The Agno agent team powers this chat-guided flow. Before composing the team, three specialized agents will be built or reworked in dedicated phases: transcript review (`Transcript Review Agent`), cut discovery (`find`), and 6-panel selection (`panels`). Since the agents rarely have enough context to delete or rewrite transcript content safely, the first agent proposes changes and applies only those the user approves or requests in chat. The earlier `agent_find` and experimental Phase 7 implementations serve only as foundations and will be reworked and validated one agent per phase.
+The Agno agent team powers this chat-guided flow. Before composing the team, three specialized agents will be built or reworked in dedicated phases: transcript review (`Transcript Review Agent`), cut discovery (`Find Agent`), and 6-panel selection (`Panels Agent`). Since the agents rarely have enough context to delete or rewrite transcript content safely, the first agent proposes changes and applies only those the user approves or requests in chat. The earlier `agent_find` and experimental Phase 7 implementations serve only as foundations and will be reworked and validated one agent per phase.
 
 Phases 0–5 record the foundation already built. The following phases replace the former Streamlit demo plan. Each phase should end with a demonstrable artifact, without pre-empting details that belong in that phase's plan.
 
@@ -67,9 +67,9 @@ Phases 0–5 record the foundation already built. The following phases replace t
 
 ## Phase 9 — Panels Agent
 **Goal:** build the agent responsible for turning a selected cut into the six 2x3 grid panels and captions.
-- [ ] define the panel selection criteria, caption rules, and contracts in this phase's plan
-- [ ] implement and refine the panels agent according to this phase's plan
-- [ ] validate behavior with fake tests and real cuts
+- [x] define the panel selection criteria, caption rules, and contracts in this phase's plan
+- [x] implement and refine the panels agent according to this phase's plan
+- [x] validate behavior with fake tests and real cuts
 - **Done:** the panels agent produces six timestamped panels with captions ready for rendering.
 
 ## Phase 10 — Agent Team

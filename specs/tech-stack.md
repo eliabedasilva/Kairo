@@ -34,11 +34,11 @@
 
 ## Agent Frameworks and Providers
 
-- Agno is the agent framework for the three specialized agents (transcript review, `agent_find`, and `panels`) and the Phase 10 agent team.
+- Agno is the agent framework for the three specialized agents (`agent_transcript`, `agent_find`, and `agent_panels`) and the Phase 10 agent team.
 - Each agent phase (Phases 7–10) delivers an Agno agent builder (`build_*_agent -> Agent`) with dedicated tools that consume and persist standardized JSON artifacts, and all agent roles and instructions are centralized in `src/kairo/prompts.py` in English.
 - Providers: OpenRouter (`baidu/ernie-5.5-flash-preview:free`, default LLM provider), Groq (`openai/gpt-oss-120b`), and Ollama (`gpt-oss:120b-cloud`). Active providers, model ids, default language (`en`), and credentials are configured through `src/kairo/settings.py` (`data/settings.json` with `.env` fallback).
 - Phases 7–9 define the individual agent contracts and quality criteria (transcript review in Phase 7, find in Phase 8, and panels in Phase 9); Phase 10 defines the team coordination, roles, tools, and shared context.
-- The Phase 7 Transcript Review Agent proposes corrections as suggestions and applies only the changes the user approves or requests in chat, through a single apply tool. The original transcript is never modified. The agent is stateless: it is rebuilt on every chat message from `*.suggestions.json` / `*.reviewed.json` (no Agno session/database), with the current review state injected as context. The Phase 8 Find Agent follows the same propose/decide/finalize spirit (proposing cuts instead of rewriting text). Whether the pattern extends to Panels (Phase 9) remains an open decision for that phase.
+- The Phase 7 Transcript Review Agent proposes corrections as suggestions and applies only the changes the user approves or requests in chat, through a single apply tool. The original transcript is never modified. The agent is stateless: it is rebuilt on every chat message from `*.suggestions.json` / `*.reviewed.json` (no Agno session/database), with the current review state injected as context. The Phase 8 Find Agent and the Phase 9 Panels Agent follow the same stateless propose/decide/finalize pattern (proposing cuts and 6-panel grids instead of rewriting text).
 - The Agno agent team powers the chat-guided flow (Phase 11).
 - The legacy LangChain prototype was removed and is not a dependency or reference for the reworked agents.
 
