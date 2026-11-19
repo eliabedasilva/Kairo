@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import whisper as openai_whisper
 
-from kairo.settings import (
+from kairo.config.settings import (
     DEFAULT_GROQ_WHISPER_MODEL,
     DEFAULT_WHISPER_MODEL,
     load_settings,

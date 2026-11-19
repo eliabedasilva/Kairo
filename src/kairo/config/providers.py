@@ -3,7 +3,7 @@
 from agno.models.ollama import Ollama
 from agno.models.openrouter import OpenRouter
 
-from kairo.settings import (
+from kairo.config.settings import (
     DEFAULT_GROQ_MODEL,
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OPENROUTER_MODEL,

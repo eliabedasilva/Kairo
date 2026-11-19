@@ -3,13 +3,17 @@ from pathlib import Path
 
 import pytest
 
-import kairo.agent_find as fmod
-from kairo.agent_find import (
+import kairo.agents.agent_find as fmod
+from kairo.agents.agent_find import (
     FIND_MAX_CANDIDATES,
     build_find_agent,
     build_find_tools,
 )
-from kairo.prompts import FIND_AGENT_INSTRUCTIONS, FIND_AGENT_NAME, FIND_AGENT_ROLE
+from kairo.agents.prompts import (
+    FIND_AGENT_INSTRUCTIONS,
+    FIND_AGENT_NAME,
+    FIND_AGENT_ROLE,
+)
 
 
 def _write_transcript(path: Path) -> list[dict]:

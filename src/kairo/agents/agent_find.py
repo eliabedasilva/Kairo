@@ -12,9 +12,13 @@ from pathlib import Path
 
 from agno.agent import Agent
 
-from kairo.prompts import FIND_AGENT_INSTRUCTIONS, FIND_AGENT_NAME, FIND_AGENT_ROLE
-from kairo.providers import build_model
-from kairo.segments import (
+from kairo.agents.prompts import (
+    FIND_AGENT_INSTRUCTIONS,
+    FIND_AGENT_NAME,
+    FIND_AGENT_ROLE,
+)
+from kairo.config.providers import build_model
+from kairo.transcript.segments import (
     active_ids,
     format_numbered_transcript,
     load_transcript_file,

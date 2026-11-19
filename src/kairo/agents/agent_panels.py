@@ -12,13 +12,13 @@ from pathlib import Path
 
 from agno.agent import Agent
 
-from kairo.prompts import (
+from kairo.agents.prompts import (
     PANELS_AGENT_INSTRUCTIONS,
     PANELS_AGENT_NAME,
     PANELS_AGENT_ROLE,
 )
-from kairo.providers import build_model
-from kairo.segments import (
+from kairo.config.providers import build_model
+from kairo.transcript.segments import (
     active_ids,
     format_numbered_transcript,
     load_transcript_file,
@@ -103,10 +103,12 @@ def _panels_artifact_paths(
 
 def _load_cuts(path: Path, segments: dict[int, dict]) -> tuple[dict[str, dict], list[str]]:
     if not path.is_file():
-        raise FileNotFoundError(f"cuts file not found: {path}")
+        return {}, []
     raw = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(raw, list) or not raw:
-        raise ValueError(f"cuts file must contain a non-empty list of cuts: {path}")
+    if not isinstance(raw, list):
+        raise TypeError(f"cuts file must contain a list of cuts: {path}")
+    if not raw:
+        return {}, []
 
     cuts: dict[str, dict] = {}
     order: list[str] = []
@@ -196,6 +198,10 @@ def _require_int(value: object, name: str) -> int:
 
 
 def _require_cut(state: _PanelsState, cut_id: str) -> dict:
+    if not state.cuts:
+        raise ValueError(
+            "no finalized cuts exist in cuts.json; finalize cuts with the Find Agent first"
+        )
     cleaned = str(cut_id or "").strip()
     if cleaned not in state.cuts:
         raise ValueError(f"unknown cut_id: {cut_id}")
@@ -211,6 +217,10 @@ def _find_candidate(state: _PanelsState, cut_id: str) -> dict | None:
 
 
 def _require_candidate(state: _PanelsState, cut_id: str) -> dict:
+    if not state.cuts:
+        raise ValueError(
+            "no finalized cuts exist in cuts.json; finalize cuts with the Find Agent first"
+        )
     candidate = _find_candidate(state, cut_id)
     if candidate is None:
         raise ValueError(f"no panel candidate exists for cut_id: {cut_id}")
@@ -300,6 +310,11 @@ def format_panels_context(state: _PanelsState) -> str:
     lines: list[str] = [
         "FINALIZED CUTS AND ACTIVE CUT SEGMENTS (only pick `segment_id`s inside each cut):",
     ]
+    if not state.cut_order:
+        lines.append(
+            "No finalized cuts exist in cuts.json yet. "
+            "The Find Agent must finalize cuts before panels can be proposed."
+        )
     for cut_id in state.cut_order:
         cut = state.cuts[cut_id]
         ids = active_ids(state.segments, cut["start_segment"], cut["end_segment"])
@@ -346,6 +361,10 @@ def format_panels_context(state: _PanelsState) -> str:
             f"Confirmed cut panel sets ready to finalize: {confirmed}. "
             "Use `update_panel` only on proposed cuts, `decide_panels` for the user's decision, "
             "and `finalize_panels` when the user agrees."
+        )
+    elif not state.cuts:
+        lines.append(
+            "No panel proposals can be created until `cuts.json` has finalized cuts from the Find Agent."
         )
     else:
         lines.append(

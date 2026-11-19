@@ -3,13 +3,13 @@ from pathlib import Path
 
 import pytest
 
-import kairo.agent_panels as pmod
-from kairo.agent_panels import (
+import kairo.agents.agent_panels as pmod
+from kairo.agents.agent_panels import (
     PANELS_COUNT,
     build_panels_agent,
     build_panels_tools,
 )
-from kairo.prompts import (
+from kairo.agents.prompts import (
     PANELS_AGENT_INSTRUCTIONS,
     PANELS_AGENT_NAME,
     PANELS_AGENT_ROLE,
@@ -374,3 +374,24 @@ def test_build_panels_agent_wires_prompts_context_and_tools(tmp_path: Path, monk
     ]
     assert candidates.is_file()
     assert panels.is_file()
+
+
+def test_build_panels_tools_allows_missing_or_empty_cuts_and_tools_fail_fast(tmp_path: Path):
+    source, cuts, candidates, panels = _paths(tmp_path)
+    _write_transcript(source)
+
+    # Missing cuts.json is allowed so the Panels Agent can be built on turn 1.
+    tools_missing, ctx_missing = build_panels_tools(source, cuts, candidates, panels)
+    assert "No finalized cuts exist in cuts.json yet." in ctx_missing
+    assert "Cuts with panel candidates: 0/0" in ctx_missing
+    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
+        tools_missing["propose_panels"]("C1", _default_ranges(), "why")
+    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
+        tools_missing["decide_panels"]("C1", "confirmed", "why")
+
+    # Empty cuts.json ([]) is also allowed.
+    cuts.write_text("[]", encoding="utf-8")
+    tools_empty, ctx_empty = build_panels_tools(source, cuts, candidates, panels)
+    assert "No finalized cuts exist in cuts.json yet." in ctx_empty
+    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
+        tools_empty["create_panels"]("C1", _default_ranges(), "why")
