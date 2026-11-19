@@ -77,7 +77,7 @@ Phases 0–5 record the foundation already built. The following phases replace t
 - [x] define team coordination, roles, tools, and shared context for the chat-guided flow in this phase's plan
 - [x] implement the Agno team independently of the interface
 - [x] validate behavior with doubles/fakes, without model calls in automated tests
-- [ ] validate the guided interaction with a real provider before integrating it into the interface
+- [x] validate the guided interaction with a real provider before integrating it into the interface
 - **Done:** the back-end can run the agent team in chat-guided mode and return state/results for the interface.
 
 ## Phase 11 — Chat-Guided Flow

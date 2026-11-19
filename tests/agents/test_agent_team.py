@@ -3,6 +3,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import pytest
+from agno.db.in_memory import InMemoryDb
 from agno.models.ollama import Ollama
 from agno.team import TeamMode
 
@@ -49,14 +50,14 @@ def _stub_models(monkeypatch) -> None:
     monkeypatch.setattr(tmod, "build_model", fake)
 
 
-def test_build_kairo_team_wires_route_mode_members_and_initializes_artifacts(
+def test_build_kairo_team_wires_stateful_session_dynamic_members_and_artifacts(
     tmp_path: Path, monkeypatch
 ):
     _stub_models(monkeypatch)
     source = tmp_path / "clip.json"
     original = _write_transcript(source)
 
-    team = build_kairo_team(source)
+    team = build_kairo_team(source, session_id="test-session-1")
 
     assert team.name == KAIRO_TEAM_NAME
     assert team.role == KAIRO_TEAM_ROLE
@@ -64,14 +65,18 @@ def test_build_kairo_team_wires_route_mode_members_and_initializes_artifacts(
     assert team.respond_directly is True
     assert team.determine_input_for_members is False
     assert team.add_member_tools_to_context is True
-    assert team.session_id is None
-    assert team.db is None
+    assert team.cache_callables is False
+    assert team.session_id == "test-session-1"
+    assert isinstance(team.db, InMemoryDb)
+    assert team.add_history_to_context is True
+    assert team.add_team_history_to_members is True
     assert team.instructions == KAIRO_TEAM_INSTRUCTIONS
     assert team.additional_context is not None
     assert "PIPELINE STATE" in team.additional_context
 
-    assert isinstance(team.members, list)
-    member_names = [m.name for m in team.members]
+    assert callable(team.members)
+    resolved_members = team.members(team=team)
+    member_names = [m.name for m in resolved_members]
     assert member_names == [
         TRANSCRIPT_REVIEW_AGENT_NAME,
         FIND_AGENT_NAME,
@@ -88,15 +93,15 @@ def test_build_kairo_team_wires_route_mode_members_and_initializes_artifacts(
     assert json.loads(source.read_text(encoding="utf-8")) == original
 
 
-def test_load_team_state_and_format_context_reflect_all_three_stages(
+def test_load_team_state_and_dynamic_member_refresh_reflect_all_three_stages(
     tmp_path: Path, monkeypatch
 ):
     _stub_models(monkeypatch)
     source = tmp_path / "clip.json"
     _write_transcript(source, count=8)
 
-    # Initial state before any tools run.
-    build_kairo_team(source)
+    # Single stateful team instance before any tools run.
+    team = build_kairo_team(source)
     initial = load_team_state(source)
     assert initial["transcript"]["total_segments"] == 8
     assert initial["transcript"]["active_segments"] == 8
@@ -158,6 +163,14 @@ def test_load_team_state_and_format_context_reflect_all_three_stages(
     assert "finalized cuts in cuts.json: 1 [C1]" in ctx
     assert "finalized panel sets in panels.json: 1 [C1]" in ctx
 
+    # Re-resolving members on the SAME team instance refreshes additional_context and member state.
+    assert callable(team.members)
+    refreshed_members = team.members(team=team)
+    assert team.additional_context == ctx
+    assert "S1" in (refreshed_members[0].additional_context or "")
+    assert "C1" in (refreshed_members[1].additional_context or "")
+    assert "C1" in (refreshed_members[2].additional_context or "")
+
 
 @dataclass
 class _FakeMemberRun:
@@ -171,7 +184,7 @@ class _FakeTeamRunOutput:
     member_responses: list[_FakeMemberRun] = field(default_factory=list)
 
 
-def test_run_team_turn_routes_across_stages_and_returns_updated_state(
+def test_run_team_turn_reuses_stateful_team_and_rehydrates_artifacts_each_turn(
     tmp_path: Path, monkeypatch
 ):
     _stub_models(monkeypatch)
@@ -179,7 +192,8 @@ def test_run_team_turn_routes_across_stages_and_returns_updated_state(
     _write_transcript(source, count=8)
 
     def _fake_team_run(self, message: str):
-        by_name = {m.name: m for m in self.members}
+        resolved = self.members(team=self) if callable(self.members) else self.members
+        by_name = {m.name: m for m in resolved}
         msg_lower = message.lower()
 
         if "review" in msg_lower or "s1" in msg_lower:
@@ -224,25 +238,28 @@ def test_run_team_turn_routes_across_stages_and_returns_updated_state(
     with pytest.raises(ValueError, match="message must not be empty"):
         run_team_turn("   ", source)
 
-    # Turn 1: propose a transcript review edit.
-    turn1 = run_team_turn("Please review and propose edits", source)
+    team = build_kairo_team(source, session_id="shared-session")
+
+    # Turn 1: propose a transcript review edit on the shared team instance.
+    turn1 = run_team_turn("Please review and propose edits", source, team=team)
     assert turn1["member"] == TRANSCRIPT_REVIEW_AGENT_NAME
     assert "Proposed edit S1" in turn1["reply"]
     assert turn1["state"]["review"]["counts"]["pending"] == 1
 
-    # Turn 2: approve S1 after stateless rebuild.
-    turn2 = run_team_turn("Approve S1", source)
+    # Turn 2: approve S1 on the same team instance; dynamic member factory reloads S1 from disk.
+    turn2 = run_team_turn("Approve S1", source, team=team)
     assert turn2["member"] == TRANSCRIPT_REVIEW_AGENT_NAME
     assert turn2["state"]["review"]["counts"]["applied"] == 1
     assert turn2["state"]["transcript"]["segments"][0]["text"] == "edited line 0"
 
     # Turn 3: create and finalize a cut.
-    turn3 = run_team_turn("Create and finalize cut 0-6", source)
+    turn3 = run_team_turn("Create and finalize cut 0-6", source, team=team)
     assert turn3["member"] == FIND_AGENT_NAME
     assert turn3["state"]["find"]["counts"]["finalized"] == 1
 
     # Turn 4: create and finalize panels for C1.
-    turn4 = run_team_turn("Select and finalize panels for C1", source)
+    turn4 = run_team_turn("Select and finalize panels for C1", source, team=team)
     assert turn4["member"] == PANELS_AGENT_NAME
     assert turn4["state"]["panels"]["counts"]["finalized"] == 1
     assert len(turn4["state"]["panels"]["panels"][0]["panels"]) == 6
+    assert "finalized panel sets in panels.json: 1 [C1]" in (team.additional_context or "")

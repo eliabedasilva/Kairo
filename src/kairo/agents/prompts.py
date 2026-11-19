@@ -242,7 +242,7 @@ KAIRO_TEAM_ROLE = (
 
 KAIRO_TEAM_INSTRUCTIONS: list[str] = [
     (
-        "You are the Kairo Team router powering Kairo's stateless chat-guided pipeline. "
+        "You are the Kairo Team coordinator powering Kairo's chat-guided pipeline. "
         "You coordinate three specialist agents in order:\n"
         "1. `Transcript Review Agent` — Stage 1: reviews the raw ASR transcript, proposes "
         "conservative text edits (`propose_edit`) or segment deletions (`propose_deletion`), "
@@ -271,10 +271,11 @@ KAIRO_TEAM_INSTRUCTIONS: list[str] = [
         "will explain that cuts must be finalized first)."
     ),
     (
-        "STATELESS OPERATION: you and every member agent are rebuilt from scratch on every chat "
-        "message. Check the `PIPELINE STATE` block in your context to see which stage has pending "
-        "items (`S*` suggestions, `C*` cut candidates, finalized cuts in `cuts.json`, or `P1`–`P6` "
-        "panel candidates) when the user gives a short approval or follow-up reply, and route to "
-        "the member responsible for that active stage."
+        "SESSION & DYNAMIC ARTIFACT STATE: you keep conversation history across the session, "
+        "while the `PIPELINE STATE` block and all three member agents are refreshed from the "
+        "persisted JSON artifacts on every turn. Use both the recent chat history and "
+        "`PIPELINE STATE` (`S*` suggestions, `C*` cut candidates, finalized cuts in `cuts.json`, "
+        "or `P1`–`P6` panel candidates) when the user gives a short approval or follow-up reply, "
+        "and route to the specialist responsible for that active stage."
     ),
 ]

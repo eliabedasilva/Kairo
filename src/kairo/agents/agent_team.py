@@ -1,13 +1,22 @@
 """Phase 10: Kairo Agno Agent Team builder, state snapshot, and turn runner.
 
-The team is stateless by design: every chat turn rebuilds the team and all three
-specialist agents (`Transcript Review Agent`, `Find Agent`, and `Panels Agent`)
-from the persisted JSON artifacts, with no Agno database or session persistence.
+The team coordinator is stateful across a chat session (`InMemoryDb` with
+conversation history enabled), while its three specialist members (`Transcript
+Review Agent`, `Find Agent`, and `Panels Agent`) and the `PIPELINE STATE`
+context are dynamically rebuilt from the persisted JSON artifacts on every turn
+via an uncached callable factory (`cache_callables=False`).
 """
 
+import argparse
 import json
+import shutil
+import tempfile
 from pathlib import Path
+from uuid import uuid4
 
+from agno.agent import Agent
+from agno.db.base import BaseDb
+from agno.db.in_memory import InMemoryDb
 from agno.team import Team, TeamMode
 
 from kairo.agents.agent_find import build_find_agent
@@ -232,12 +241,15 @@ def build_kairo_team(
     panels_path: str | Path | None = None,
     provider: str | None = None,
     model_id: str | None = None,
+    session_id: str | None = None,
+    db: BaseDb | None = None,
 ) -> Team:
-    """Build the stateless Phase 10 Agno Team for a single chat turn.
+    """Build the Phase 10 Agno Team with session memory and dynamic JSON rehydration.
 
-    Instantiates the three specialist agents in pipeline order so all artifacts
-    are initialized or rehydrated, then composes them into a `TeamMode.route`
-    Agno Team with a dynamic `PIPELINE STATE` context.
+    The returned `Team` instance can be reused across multiple turns (`team.run` or
+    `team.print_response`). It preserves chat history in `db` (`InMemoryDb` by
+    default) while rebuilding the three specialist members and refreshing
+    `PIPELINE STATE` from the JSON artifacts on every turn (`cache_callables=False`).
     """
     paths = _resolve_team_paths(
         transcript_path,
@@ -248,31 +260,48 @@ def build_kairo_team(
         panel_candidates_path=panel_candidates_path,
         panels_path=panels_path,
     )
+    team_ref: list[Team] = []
 
-    review_agent = build_transcript_review_agent(
-        paths["transcript"],
-        suggestions_path=paths["suggestions"],
-        reviewed_path=paths["reviewed"],
-        provider=provider,
-        model_id=model_id,
-    )
-    find_agent = build_find_agent(
-        paths["transcript"],
-        candidates_path=paths["candidates"],
-        cuts_path=paths["cuts"],
-        provider=provider,
-        model_id=model_id,
-    )
-    panels_agent = build_panels_agent(
-        paths["transcript"],
-        cuts_path=paths["cuts"],
-        candidates_path=paths["panel_candidates"],
-        panels_path=paths["panels"],
-        provider=provider,
-        model_id=model_id,
-    )
+    def _build_members(team: Team | None = None) -> list[Agent]:
+        review_agent = build_transcript_review_agent(
+            paths["transcript"],
+            suggestions_path=paths["suggestions"],
+            reviewed_path=paths["reviewed"],
+            provider=provider,
+            model_id=model_id,
+        )
+        find_agent = build_find_agent(
+            paths["transcript"],
+            candidates_path=paths["candidates"],
+            cuts_path=paths["cuts"],
+            provider=provider,
+            model_id=model_id,
+        )
+        panels_agent = build_panels_agent(
+            paths["transcript"],
+            cuts_path=paths["cuts"],
+            candidates_path=paths["panel_candidates"],
+            panels_path=paths["panels"],
+            provider=provider,
+            model_id=model_id,
+        )
+        current_state = load_team_state(
+            paths["transcript"],
+            suggestions_path=paths["suggestions"],
+            reviewed_path=paths["reviewed"],
+            candidates_path=paths["candidates"],
+            cuts_path=paths["cuts"],
+            panel_candidates_path=paths["panel_candidates"],
+            panels_path=paths["panels"],
+        )
+        target_team = team or (team_ref[0] if team_ref else None)
+        if target_team is not None:
+            target_team.additional_context = format_team_context(current_state)
+        return [review_agent, find_agent, panels_agent]
 
-    state = load_team_state(
+    # Initialize artifacts on disk immediately at construction time.
+    _build_members()
+    initial_state = load_team_state(
         paths["transcript"],
         suggestions_path=paths["suggestions"],
         reviewed_path=paths["reviewed"],
@@ -282,18 +311,27 @@ def build_kairo_team(
         panels_path=paths["panels"],
     )
 
-    return Team(
+    team = Team(
         name=KAIRO_TEAM_NAME,
         role=KAIRO_TEAM_ROLE,
         mode=TeamMode.route,
         model=build_model(provider, model_id=model_id),
-        members=[review_agent, find_agent, panels_agent],
+        members=_build_members,
+        cache_callables=False,
         instructions=KAIRO_TEAM_INSTRUCTIONS,
-        additional_context=format_team_context(state),
+        additional_context=format_team_context(initial_state),
+        db=db if db is not None else InMemoryDb(),
+        session_id=session_id or str(uuid4()),
+        add_history_to_context=True,
+        num_history_runs=5,
+        add_team_history_to_members=True,
+        num_team_history_runs=3,
         determine_input_for_members=False,
         add_member_tools_to_context=True,
         telemetry=False,
     )
+    team_ref.append(team)
+    return team
 
 
 def _extract_routed_member(response: object) -> str | None:
@@ -316,6 +354,7 @@ def run_team_turn(
     message: str,
     transcript_path: str | Path,
     *,
+    team: Team | None = None,
     suggestions_path: str | Path | None = None,
     reviewed_path: str | Path | None = None,
     candidates_path: str | Path | None = None,
@@ -325,23 +364,27 @@ def run_team_turn(
     provider: str | None = None,
     model_id: str | None = None,
 ) -> dict:
-    """Rebuild the stateless team, execute one chat turn, and return reply + state."""
+    """Execute one chat turn (reusing `team` when provided) and return reply + state."""
     cleaned_message = str(message or "").strip()
     if not cleaned_message:
         raise ValueError("message must not be empty")
 
-    team = build_kairo_team(
-        transcript_path,
-        suggestions_path=suggestions_path,
-        reviewed_path=reviewed_path,
-        candidates_path=candidates_path,
-        cuts_path=cuts_path,
-        panel_candidates_path=panel_candidates_path,
-        panels_path=panels_path,
-        provider=provider,
-        model_id=model_id,
+    active_team = (
+        team
+        if team is not None
+        else build_kairo_team(
+            transcript_path,
+            suggestions_path=suggestions_path,
+            reviewed_path=reviewed_path,
+            candidates_path=candidates_path,
+            cuts_path=cuts_path,
+            panel_candidates_path=panel_candidates_path,
+            panels_path=panels_path,
+            provider=provider,
+            model_id=model_id,
+        )
     )
-    response = team.run(cleaned_message)
+    response = active_team.run(cleaned_message)
     reply = str(getattr(response, "content", "") or "").strip()
     state = load_team_state(
         transcript_path,
@@ -352,8 +395,84 @@ def run_team_turn(
         panel_candidates_path=panel_candidates_path,
         panels_path=panels_path,
     )
+    active_team.additional_context = format_team_context(state)
     return {
         "reply": reply,
         "member": _extract_routed_member(response),
         "state": state,
     }
+
+
+def _main() -> None:
+    """Interactive terminal loop for manual testing with `team.print_response`."""
+    from dotenv import load_dotenv
+
+    parser = argparse.ArgumentParser(
+        description="Interactive CLI for testing the stateful Kairo Team with print_response."
+    )
+    parser.add_argument(
+        "--transcript",
+        default="data/transcripts/breaking-bad.json",
+        help="Path to the source transcript JSON (default: data/transcripts/breaking-bad.json).",
+    )
+    parser.add_argument(
+        "--in-place",
+        action="store_true",
+        help="Write artifacts directly next to --transcript instead of using a temporary copy.",
+    )
+    parser.add_argument(
+        "--provider",
+        default=None,
+        help="Optional LLM provider override (openrouter, groq, ollama).",
+    )
+    parser.add_argument(
+        "--model-id",
+        default=None,
+        help="Optional model ID override.",
+    )
+    args = parser.parse_args()
+
+    load_dotenv()
+    source = Path(args.transcript)
+    if not source.is_file():
+        raise SystemExit(f"Transcript file not found: {source}")
+
+    temp_dir: tempfile.TemporaryDirectory[str] | None = None
+    try:
+        if args.in_place:
+            active_transcript = source
+        else:
+            temp_dir = tempfile.TemporaryDirectory(prefix="kairo-team-")
+            active_transcript = Path(temp_dir.name) / source.name
+            shutil.copy2(source, active_transcript)
+
+        team = build_kairo_team(
+            active_transcript,
+            provider=args.provider,
+            model_id=args.model_id,
+        )
+        print(f"Kairo Team ready | session_id={team.session_id}")
+        print(f"Working transcript: {active_transcript}")
+        print("Commands: ':state' to inspect PIPELINE STATE, ':q' or 'exit' to quit.\n")
+
+        while True:
+            try:
+                user_input = input("you> ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            if not user_input:
+                continue
+            if user_input.lower() in {":q", "quit", "exit"}:
+                break
+            if user_input.lower() == ":state":
+                print(format_team_context(load_team_state(active_transcript)))
+                continue
+            team.print_response(user_input, stream=True)
+    finally:
+        if temp_dir is not None:
+            temp_dir.cleanup()
+
+
+if __name__ == "__main__":
+    _main()
