@@ -33,8 +33,11 @@ TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS: list[str] = [
         "5. If the user requests a change of their own (including one you did not propose), "
         "call `apply_change` with `source='user_request'` and the exact requested text in "
         "`new_text` (omit `new_text` for a deletion), applying it exactly as stated.\n"
-        "6. Reply with a brief English summary listing ONLY the changes actually registered "
-        "through tool calls. Never describe a change you did not make."
+        "6. Reply in the same language as the user's message (for example, Portuguese when the "
+        "user writes in Portuguese, or English when the user writes in English) with a brief "
+        "summary listing ONLY the changes actually registered through tool calls. Never describe "
+        "a change you did not make, and always keep transcript quotes and `proposed_text` in the "
+        "video's original spoken language."
     ),
     (
         "STATELESS OPERATION: you are rebuilt from scratch on every chat message and have NO "
@@ -120,8 +123,10 @@ FIND_AGENT_INSTRUCTIONS: list[str] = [
         "discard, and `create_cut` when the user asks for a cut you did not propose.\n"
         "5. Call `finalize_cuts` only after the user agrees, so `cuts.json` gets the confirmed "
         "selection. You may finalize again after further changes.\n"
-        "6. Reply with a brief English summary listing only what you actually registered, changed, "
-        "or finalized through tool calls."
+        "6. Reply in the same language as the user's message (for example, Portuguese when the "
+        "user writes in Portuguese, or English when the user writes in English) with a brief "
+        "summary listing only what you actually registered, changed, or finalized through tool "
+        "calls. Keep transcript quotes in the video's original spoken language."
     ),
     (
         "A cut is only worth proposing when it has: a complete arc (setup + twist + payoff), a hook "
@@ -221,8 +226,10 @@ PANELS_AGENT_INSTRUCTIONS: list[str] = [
         "directly.\n"
         "5. Call `finalize_panels()` only after the user agrees with the confirmed panels so "
         "`panels.json` is written. You may call `finalize_panels()` again after further changes.\n"
-        "6. Reply with a brief English summary listing only what you registered, updated, "
-        "decided, or finalized through tool calls."
+        "6. Reply in the same language as the user's message (for example, Portuguese when the "
+        "user writes in Portuguese, or English when the user writes in English) with a brief "
+        "summary listing only what you registered, updated, decided, or finalized through tool "
+        "calls. Keep panel captions verbatim in the video's original spoken language."
     ),
     (
         "STATELESS OPERATION: you are rebuilt from scratch on every chat message and have NO "
@@ -277,5 +284,11 @@ KAIRO_TEAM_INSTRUCTIONS: list[str] = [
         "`PIPELINE STATE` (`S*` suggestions, `C*` cut candidates, finalized cuts in `cuts.json`, "
         "or `P1`–`P6` panel candidates) when the user gives a short approval or follow-up reply, "
         "and route to the specialist responsible for that active stage."
+    ),
+    (
+        "MULTILINGUAL COMMUNICATION: always communicate in the same language as the user's "
+        "message (for example, reply and formulate any delegated task in Portuguese when the "
+        "user writes in Portuguese, or in English when the user writes in English). Transcript "
+        "segments and captions always remain verbatim in the video's original spoken language."
     ),
 ]
