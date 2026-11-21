@@ -6,6 +6,8 @@ Kairo will be a local web app with its own front-end and back-end, designed for 
 
 The Agno agent team powers this chat-guided flow. Before composing the team, three specialized agents will be built or reworked in dedicated phases: transcript review (`Transcript Review Agent`), cut discovery (`Find Agent`), and 6-panel selection (`Panels Agent`). Since the agents rarely have enough context to delete or rewrite transcript content safely, the first agent proposes changes and applies only those the user approves or requests in chat. The earlier `agent_find` and experimental Phase 7 implementations serve only as foundations and will be reworked and validated one agent per phase.
 
+Rendering is **not** an agent task: it is a deterministic two-stage step — first a preview that produces cropped candidate frames per panel for the user to choose from, then the final 1080x1620 image composed from those choices.
+
 Phases 0–5 record the foundation already built. The following phases replace the former Streamlit demo plan. Each phase should end with a demonstrable artifact, without pre-empting details that belong in that phase's plan.
 
 ## Phase 0 — Base Setup
@@ -80,14 +82,23 @@ Phases 0–5 record the foundation already built. The following phases replace t
 - [x] validate the guided interaction with a real provider before integrating it into the interface
 - **Done:** the back-end can run the agent team in chat-guided mode and return state/results for the interface.
 
-## Phase 11 — Chat-Guided Flow
+## Phase 11 — Render: Preview and Final Image
+**Goal:** turn a confirmed cut into the final 2x3 image, through a preview stage where the user can pick one of the candidate frames for each panel.
+- [x] define the preview/final contracts, candidate rules, face detector, and crop decisions in this phase's plan
+- [ ] implement YuNet face detection and the panel crop rule, replacing the dead Haar cascade
+- [ ] implement the preview artifacts (N cropped candidates per panel + selection) from `*.panels.json`
+- [ ] implement the final 2x3 render from the user's selections
+- [ ] validate behavior with fake tests and real cuts from `breaking-bad` and `mr-robot`
+- **Done:** a confirmed cut in `*.panels.json` produces `*.render.json` with cropped candidate frames and a 1080x1620 image rendered from the selected frames.
+
+## Phase 12 — Chat-Guided Flow
 **Goal:** let the user talk with the agent team and guide generation.
 - [ ] provide a chat interface accessible from the main navigation
 - [ ] allow discussion of the transcript, cuts, and panels, and guidance on which cuts to generate
 - [ ] present responses and flow results to the user
 - **Done:** the user can guide a run through chat and access its resulting image cuts.
 
-## Phase 12 — Overall Quality and Local Delivery
+## Phase 13 — Overall Quality and Local Delivery
 **Goal:** make the experience complete, clear, and easy to run locally.
 - [ ] complete loading, progress, success, empty, and error states for the chat-guided flow
 - [ ] validate the main paths with automated tests and a clean local run
