@@ -14,6 +14,15 @@ from kairo.config.settings import (
 )
 
 
+def test_project_root_points_at_the_repository_root():
+    from kairo.config.settings import DEFAULT_SETTINGS_PATH, PROJECT_ROOT
+
+    # Regression: after the src/kairo refactor the module moved one level deeper.
+    assert (PROJECT_ROOT / "pyproject.toml").is_file()
+    assert (PROJECT_ROOT / "specs").is_dir()
+    assert DEFAULT_SETTINGS_PATH == PROJECT_ROOT / "data" / "settings.json"
+
+
 def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("KAIRO_TRANSCRIBE_PROVIDER", raising=False)
     monkeypatch.delenv("KAIRO_WHISPER_MODEL", raising=False)

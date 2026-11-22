@@ -6,7 +6,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SETTINGS_PATH = PROJECT_ROOT / "data" / "settings.json"
 
 DEFAULT_TRANSCRIBE_PROVIDER = "local"
