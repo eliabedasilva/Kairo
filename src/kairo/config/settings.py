@@ -14,6 +14,9 @@ DEFAULT_WHISPER_MODEL = "medium"
 DEFAULT_GROQ_WHISPER_MODEL = "whisper-large-v3-turbo"
 DEFAULT_LANGUAGE = "en"
 
+DEFAULT_RENDER_CANDIDATE_COUNT = 5
+DEFAULT_RENDER_PREVIEW_SIZE = 540
+
 DEFAULT_LLM_PROVIDER = "openrouter"
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b-cloud"
 DEFAULT_OPENROUTER_MODEL = "baidu/ernie-5.5-flash-preview:free"
@@ -27,6 +30,9 @@ class Settings(BaseModel):
     whisper_model: str = DEFAULT_WHISPER_MODEL
     groq_whisper_model: str = DEFAULT_GROQ_WHISPER_MODEL
     language: str = DEFAULT_LANGUAGE
+
+    render_candidate_count: int = DEFAULT_RENDER_CANDIDATE_COUNT
+    render_preview_size: int = DEFAULT_RENDER_PREVIEW_SIZE
 
     llm_provider: str = DEFAULT_LLM_PROVIDER
     ollama_model: str = DEFAULT_OLLAMA_MODEL
@@ -44,6 +50,10 @@ def _env_defaults() -> dict[str, str | None]:
         "whisper_model": os.getenv("KAIRO_WHISPER_MODEL") or DEFAULT_WHISPER_MODEL,
         "groq_whisper_model": os.getenv("KAIRO_GROQ_WHISPER_MODEL") or DEFAULT_GROQ_WHISPER_MODEL,
         "language": os.getenv("KAIRO_LANGUAGE") or DEFAULT_LANGUAGE,
+        "render_candidate_count": os.getenv("KAIRO_RENDER_CANDIDATE_COUNT")
+        or DEFAULT_RENDER_CANDIDATE_COUNT,
+        "render_preview_size": os.getenv("KAIRO_RENDER_PREVIEW_SIZE")
+        or DEFAULT_RENDER_PREVIEW_SIZE,
         "llm_provider": os.getenv("KAIRO_LLM_PROVIDER") or DEFAULT_LLM_PROVIDER,
         "ollama_model": os.getenv("KAIRO_OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL,
         "openrouter_model": os.getenv("KAIRO_OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL,
