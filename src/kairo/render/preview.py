@@ -20,6 +20,7 @@ __all__ = [
     "load_render_file",
     "render_path_for",
     "resolve_video_path",
+    "save_render_file",
     "set_selection",
 ]
 
@@ -206,6 +207,11 @@ def load_render_file(render_path: str | Path) -> list[dict]:
     return raw
 
 
+def save_render_file(render_path: str | Path, artifact: list[dict]) -> None:
+    """Persist a render artifact (used by the preview and the compose stage)."""
+    _write_json(Path(render_path), artifact)
+
+
 def set_selection(
     render_path: str | Path,
     cut_id: str,
@@ -234,7 +240,7 @@ def set_selection(
 
     panel["selected"] = int(candidate_index)
     panel["selected_timestamp"] = candidates[int(candidate_index)]["timestamp"]
-    _write_json(path, artifact)
+    save_render_file(path, artifact)
     return artifact
 
 
