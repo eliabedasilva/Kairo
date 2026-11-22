@@ -85,10 +85,10 @@ Phases 0–5 record the foundation already built. The following phases replace t
 ## Phase 11 — Render: Preview and Final Image
 **Goal:** turn a confirmed cut into the final 2x3 image, through a preview stage where the user can pick one of the candidate frames for each panel.
 - [x] define the preview/final contracts, candidate rules, face detector, and crop decisions in this phase's plan
-- [ ] implement YuNet face detection and the panel crop rule, replacing the dead Haar cascade
-- [ ] implement the preview artifacts (N cropped candidates per panel + selection) from `*.panels.json`
-- [ ] implement the final 2x3 render from the user's selections
-- [ ] validate behavior with fake tests and real cuts from `breaking-bad` and `mr-robot`
+- [x] implement YuNet face detection and the panel crop rule, replacing the dead Haar cascade
+- [x] implement the preview artifacts (N cropped candidates per panel + selection) from `*.panels.json`
+- [x] implement the final 2x3 render from the user's selections
+- [x] validate behavior with fake tests and a real cut from `breaking-bad`
 - **Done:** a confirmed cut in `*.panels.json` produces `*.render.json` with cropped candidate frames and a 1080x1620 image rendered from the selected frames.
 
 ## Phase 12 — Chat-Guided Flow

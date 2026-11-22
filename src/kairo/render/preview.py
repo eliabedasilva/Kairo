@@ -1,0 +1,287 @@
+"""Preview stage: N cropped candidate frames per panel plus the user's selection.
+
+The preview artifact is `<name>.render.json` (the single render state file). It
+records, for every confirmed cut in `<name>.panels.json`, the six panels with
+their verbatim captions, the candidate frames (timestamp, score, face box, crop
+box, preview image path) and which candidate is selected. Neither the panels
+file nor the transcripts are modified.
+"""
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from kairo.config.settings import PROJECT_ROOT, load_settings
+from kairo.render.frames import Candidate, clamp_candidate_count, extract_candidates
+
+__all__ = [
+    "build_preview",
+    "load_render_file",
+    "render_path_for",
+    "resolve_video_path",
+    "save_render_file",
+    "set_selection",
+]
+
+PANELS_PER_CUT = 6
+MIN_PREVIEW_SIZE = 64
+VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".avi", ".webm")
+
+_CUT_FIELDS = {"cut_id", "start_segment", "end_segment", "start", "end", "panels"}
+_PANEL_FIELDS = {"panel_index", "start", "end", "text"}
+
+
+def render_path_for(transcript_path: str | Path) -> Path:
+    """Default render artifact path: `<transcript dir>/<stem>.render.json`."""
+    source = Path(transcript_path)
+    return source.with_name(f"{source.stem}.render.json")
+
+
+def resolve_video_path(
+    transcript_path: str | Path, *, videos_dir: str | Path | None = None
+) -> Path:
+    """Find the video that belongs to a transcript by stem, or raise with the tried paths."""
+    stem = Path(transcript_path).stem
+    base = Path(videos_dir) if videos_dir is not None else PROJECT_ROOT / "data" / "videos"
+    tried = [base / f"{stem}{suffix}" for suffix in VIDEO_SUFFIXES]
+    for candidate in tried:
+        if candidate.is_file():
+            return candidate
+    listed = ", ".join(str(path) for path in tried)
+    raise FileNotFoundError(f"no video found for transcript '{stem}'. Tried: {listed}")
+
+
+def _write_json(path: Path, payload: object) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _relative(path: Path) -> str:
+    """Store paths relative to the project root so the artifact is portable."""
+    try:
+        return path.resolve().relative_to(PROJECT_ROOT).as_posix()
+    except ValueError:
+        return path.resolve().as_posix()
+
+
+def _load_panels(path: Path) -> list[dict]:
+    if not path.is_file():
+        raise FileNotFoundError(f"panels file not found: {path}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list) or not raw:
+        raise ValueError(f"panels file must contain a non-empty list of cuts: {path}")
+
+    cuts: list[dict] = []
+    for index, cut in enumerate(raw):
+        if not isinstance(cut, dict) or not _CUT_FIELDS.issubset(cut):
+            raise ValueError(f"invalid cut at index {index}: missing {_CUT_FIELDS}")
+        cut_id = str(cut["cut_id"]).strip()
+        panels = cut["panels"]
+        if not cut_id:
+            raise ValueError(f"invalid cut at index {index}: empty cut_id")
+        if not isinstance(panels, list) or len(panels) != PANELS_PER_CUT:
+            count = len(panels) if isinstance(panels, list) else "non-list"
+            raise ValueError(f"cut {cut_id} must have {PANELS_PER_CUT} panels (got {count})")
+        normalized: list[dict] = []
+        for panel in panels:
+            if not isinstance(panel, dict) or not _PANEL_FIELDS.issubset(panel):
+                raise ValueError(f"cut {cut_id} has an invalid panel: {panel}")
+            normalized.append(
+                {
+                    "panel_index": int(panel["panel_index"]),
+                    "start_segment": panel.get("start_segment"),
+                    "end_segment": panel.get("end_segment"),
+                    "start": float(panel["start"]),
+                    "end": float(panel["end"]),
+                    "text": str(panel["text"]),
+                }
+            )
+        cuts.append(
+            {
+                "cut_id": cut_id,
+                "start_segment": cut.get("start_segment"),
+                "end_segment": cut.get("end_segment"),
+                "start": float(cut["start"]),
+                "end": float(cut["end"]),
+                "title": str(cut.get("title") or ""),
+                "panels": normalized,
+            }
+        )
+    return cuts
+
+
+def _candidate_entry(
+    candidate: Candidate, index: int, image_path: Path
+) -> dict:
+    face = candidate.face
+    return {
+        "index": index,
+        "timestamp": round(float(candidate.timestamp), 3),
+        "score": round(float(candidate.score), 2),
+        "face_box": list(face.box) if face is not None else None,
+        "crop_box": list(candidate.crop_box),
+        "fallback": candidate.fallback,
+        "image": _relative(image_path),
+    }
+
+
+def build_preview(
+    video_path: str | Path,
+    transcript_path: str | Path,
+    panels_path: str | Path,
+    render_path: str | Path | None = None,
+    *,
+    candidate_count: int | None = None,
+    preview_size: int | None = None,
+    output_dir: str | Path | None = None,
+) -> list[dict]:
+    """Build the preview artifacts for every confirmed cut and persist the state.
+
+    Candidate images are cropped with the panel crop rule and resized to
+    `preview_size` (default from settings). Re-running rebuilds everything from
+    scratch and resets the selections to the highest-score candidate.
+    """
+    settings = load_settings()
+    count = clamp_candidate_count(
+        candidate_count if candidate_count is not None else settings.render_candidate_count
+    )
+    size = int(preview_size if preview_size is not None else settings.render_preview_size)
+    if size < MIN_PREVIEW_SIZE:
+        raise ValueError(f"preview_size must be >= {MIN_PREVIEW_SIZE} (got {size})")
+
+    transcript = Path(transcript_path)
+    if not transcript.is_file():
+        raise FileNotFoundError(f"transcript file not found: {transcript}")
+    video = Path(video_path)
+    if not video.is_file():
+        raise FileNotFoundError(f"video file not found: {video}")
+
+    cuts = _load_panels(Path(panels_path))
+    artifact_path = (
+        Path(render_path) if render_path is not None else render_path_for(transcript)
+    )
+    base_output = (
+        Path(output_dir)
+        if output_dir is not None
+        else PROJECT_ROOT / "data" / "outputs" / transcript.stem / "preview"
+    )
+
+    artifact: list[dict] = []
+    for cut in cuts:
+        cut_dir = base_output / cut["cut_id"]
+        cut_dir.mkdir(parents=True, exist_ok=True)
+        panels: list[dict] = []
+        for panel in cut["panels"]:
+            candidates = extract_candidates(
+                video, panel["start"], panel["end"], n=count
+            )
+            entries: list[dict] = []
+            for index, candidate in enumerate(candidates):
+                image_path = cut_dir / f"p{panel['panel_index']}_c{index}.png"
+                candidate.image.resize((size, size)).save(image_path)
+                entries.append(_candidate_entry(candidate, index, image_path))
+            best = max(range(len(entries)), key=lambda idx: entries[idx]["score"])
+            panels.append(
+                {
+                    **panel,
+                    "selected": best,
+                    "selected_timestamp": entries[best]["timestamp"],
+                    "candidates": entries,
+                }
+            )
+        artifact.append({**cut, "panels": panels, "output": None})
+
+    _write_json(artifact_path, artifact)
+    return artifact
+
+
+def load_render_file(render_path: str | Path) -> list[dict]:
+    """Read an existing `<name>.render.json`."""
+    path = Path(render_path)
+    if not path.is_file():
+        raise FileNotFoundError(f"render file not found: {path}")
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(raw, list):
+        raise TypeError(f"render file must contain a list of cuts: {path}")
+    return raw
+
+
+def save_render_file(render_path: str | Path, artifact: list[dict]) -> None:
+    """Persist a render artifact (used by the preview and the compose stage)."""
+    _write_json(Path(render_path), artifact)
+
+
+def set_selection(
+    render_path: str | Path,
+    cut_id: str,
+    panel_index: int,
+    candidate_index: int,
+) -> list[dict]:
+    """Select a candidate frame for one panel and persist the artifact."""
+    path = Path(render_path)
+    artifact = load_render_file(path)
+
+    cut = next((item for item in artifact if item.get("cut_id") == cut_id), None)
+    if cut is None:
+        raise ValueError(f"unknown cut_id in render file: {cut_id}")
+    panel = next(
+        (item for item in cut["panels"] if int(item.get("panel_index", 0)) == int(panel_index)),
+        None,
+    )
+    if panel is None:
+        raise ValueError(f"unknown panel_index {panel_index} for cut {cut_id}")
+    candidates = panel["candidates"]
+    if not 0 <= int(candidate_index) < len(candidates):
+        raise ValueError(
+            f"candidate_index must be between 0 and {len(candidates) - 1} "
+            f"(got {candidate_index})"
+        )
+
+    panel["selected"] = int(candidate_index)
+    panel["selected_timestamp"] = candidates[int(candidate_index)]["timestamp"]
+    save_render_file(path, artifact)
+    return artifact
+
+
+def _main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Build the render preview for the confirmed cuts of a transcript."
+    )
+    parser.add_argument("--transcript", required=True, help="source transcript JSON")
+    parser.add_argument("--panels", default=None, help="panels JSON (default: <stem>.panels.json)")
+    parser.add_argument("--video", default=None, help="source video (default: data/videos/<stem>.*)")
+    parser.add_argument("--render", default=None, help="render artifact path")
+    parser.add_argument("--count", type=int, default=None, help="candidates per panel")
+    parser.add_argument("--size", type=int, default=None, help="preview image size")
+    parser.add_argument("--out", default=None, help="preview images directory")
+    args = parser.parse_args()
+
+    transcript = Path(args.transcript)
+    panels = Path(args.panels) if args.panels else transcript.with_name(
+        f"{transcript.stem}.panels.json"
+    )
+    video = Path(args.video) if args.video else resolve_video_path(transcript)
+    artifact = build_preview(
+        video,
+        transcript,
+        panels,
+        args.render,
+        candidate_count=args.count,
+        preview_size=args.size,
+        output_dir=args.out,
+    )
+    total = sum(len(panel["candidates"]) for cut in artifact for panel in cut["panels"])
+    print(f"video: {video}")
+    print(f"cuts: {len(artifact)} | panels: {sum(len(c['panels']) for c in artifact)} | images: {total}")
+    print(f"artifact: {render_path_for(transcript) if args.render is None else args.render}")
+    for cut in artifact:
+        selected = ", ".join(
+            f"P{panel['panel_index']}@{panel['selected_timestamp']:.2f}s"
+            for panel in cut["panels"]
+        )
+        print(f"  {cut['cut_id']}: {selected}")
+
+
+if __name__ == "__main__":
+    sys.exit(_main())
