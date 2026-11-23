@@ -3,6 +3,7 @@ from pathlib import Path
 from kairo.config.settings import (
     DEFAULT_LANGUAGE,
     DEFAULT_LLM_PROVIDER,
+    DEFAULT_MAX_VIDEO_SECONDS,
     DEFAULT_OPENROUTER_MODEL,
     DEFAULT_RENDER_CANDIDATE_COUNT,
     DEFAULT_RENDER_PREVIEW_SIZE,
@@ -31,6 +32,7 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("KAIRO_OPENROUTER_MODEL", raising=False)
     monkeypatch.delenv("KAIRO_RENDER_CANDIDATE_COUNT", raising=False)
     monkeypatch.delenv("KAIRO_RENDER_PREVIEW_SIZE", raising=False)
+    monkeypatch.delenv("KAIRO_MAX_VIDEO_SECONDS", raising=False)
     cfg = load_settings(tmp_path / "missing.json")
     assert cfg.transcribe_provider == DEFAULT_TRANSCRIBE_PROVIDER
     assert cfg.whisper_model == DEFAULT_WHISPER_MODEL
@@ -42,6 +44,18 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     assert cfg.openrouter_model == DEFAULT_OPENROUTER_MODEL
     assert cfg.render_candidate_count == DEFAULT_RENDER_CANDIDATE_COUNT == 5
     assert cfg.render_preview_size == DEFAULT_RENDER_PREVIEW_SIZE == 540
+    assert cfg.max_video_seconds == DEFAULT_MAX_VIDEO_SECONDS == 180
+
+
+def test_max_video_seconds_follows_env_and_file_precedence(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("KAIRO_MAX_VIDEO_SECONDS", "90")
+    assert load_settings(tmp_path / "missing.json").max_video_seconds == 90
+
+    settings_file = tmp_path / "settings.json"
+    save_settings(Settings(max_video_seconds=60), path=settings_file)
+    assert load_settings(settings_file).max_video_seconds == 60
 
 
 def test_render_settings_follow_env_and_file_precedence(tmp_path: Path, monkeypatch):

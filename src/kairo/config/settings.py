@@ -16,6 +16,7 @@ DEFAULT_LANGUAGE = "en"
 
 DEFAULT_RENDER_CANDIDATE_COUNT = 5
 DEFAULT_RENDER_PREVIEW_SIZE = 540
+DEFAULT_MAX_VIDEO_SECONDS = 180
 
 DEFAULT_LLM_PROVIDER = "openrouter"
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b-cloud"
@@ -33,6 +34,7 @@ class Settings(BaseModel):
 
     render_candidate_count: int = DEFAULT_RENDER_CANDIDATE_COUNT
     render_preview_size: int = DEFAULT_RENDER_PREVIEW_SIZE
+    max_video_seconds: int = DEFAULT_MAX_VIDEO_SECONDS
 
     llm_provider: str = DEFAULT_LLM_PROVIDER
     ollama_model: str = DEFAULT_OLLAMA_MODEL
@@ -54,6 +56,8 @@ def _env_defaults() -> dict[str, str | None]:
         or DEFAULT_RENDER_CANDIDATE_COUNT,
         "render_preview_size": os.getenv("KAIRO_RENDER_PREVIEW_SIZE")
         or DEFAULT_RENDER_PREVIEW_SIZE,
+        "max_video_seconds": os.getenv("KAIRO_MAX_VIDEO_SECONDS")
+        or DEFAULT_MAX_VIDEO_SECONDS,
         "llm_provider": os.getenv("KAIRO_LLM_PROVIDER") or DEFAULT_LLM_PROVIDER,
         "ollama_model": os.getenv("KAIRO_OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL,
         "openrouter_model": os.getenv("KAIRO_OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL,
