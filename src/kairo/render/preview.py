@@ -1,10 +1,10 @@
 """Preview stage: N cropped candidate frames per panel plus the user's selection.
 
-The preview artifact is `<name>.render.json` (the single render state file). It
-records, for every confirmed cut in `<name>.panels.json`, the six panels with
-their verbatim captions, the candidate frames (timestamp, score, face box, crop
-box, preview image path) and which candidate is selected. Neither the panels
-file nor the transcripts are modified.
+The preview artifact is `data/outputs/render.json` (the single render state
+file). It records, for every confirmed cut in `data/transcripts/panels.json`,
+the six panels with their verbatim captions, the candidate frames (timestamp,
+score, face box, crop box, preview image path) and which candidate is selected.
+Neither the panels file nor the transcripts are modified.
 """
 
 import argparse
@@ -26,30 +26,37 @@ __all__ = [
 
 PANELS_PER_CUT = 6
 MIN_PREVIEW_SIZE = 64
-VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".avi", ".webm")
 
 _CUT_FIELDS = {"cut_id", "start_segment", "end_segment", "start", "end", "panels"}
 _PANEL_FIELDS = {"panel_index", "start", "end", "text"}
 
 
-def render_path_for(transcript_path: str | Path) -> Path:
-    """Default render artifact path: `<transcript dir>/<stem>.render.json`."""
-    source = Path(transcript_path)
-    return source.with_name(f"{source.stem}.render.json")
+def render_path_for(outputs_dir: str | Path | None = None) -> Path:
+    """Default render artifact path: `data/outputs/render.json`."""
+    base = (
+        Path(outputs_dir)
+        if outputs_dir is not None
+        else PROJECT_ROOT / "data" / "outputs"
+    )
+    return base / "render.json"
 
 
-def resolve_video_path(
-    transcript_path: str | Path, *, videos_dir: str | Path | None = None
-) -> Path:
-    """Find the video that belongs to a transcript by stem, or raise with the tried paths."""
-    stem = Path(transcript_path).stem
-    base = Path(videos_dir) if videos_dir is not None else PROJECT_ROOT / "data" / "videos"
-    tried = [base / f"{stem}{suffix}" for suffix in VIDEO_SUFFIXES]
-    for candidate in tried:
-        if candidate.is_file():
-            return candidate
-    listed = ", ".join(str(path) for path in tried)
-    raise FileNotFoundError(f"no video found for transcript '{stem}'. Tried: {listed}")
+def resolve_video_path(*, videos_dir: str | Path | None = None) -> Path:
+    """Find the single active `data/videos/current.*` video."""
+    base = (
+        Path(videos_dir)
+        if videos_dir is not None
+        else PROJECT_ROOT / "data" / "videos"
+    )
+    candidates = sorted(base.glob("current.*"))
+    if not candidates:
+        raise FileNotFoundError(
+            f"no active video found; expected {base / 'current.*'}"
+        )
+    if len(candidates) > 1:
+        listed = ", ".join(str(path) for path in candidates)
+        raise ValueError(f"multiple active videos found: {listed}")
+    return candidates[0]
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -159,12 +166,12 @@ def build_preview(
 
     cuts = _load_panels(Path(panels_path))
     artifact_path = (
-        Path(render_path) if render_path is not None else render_path_for(transcript)
+        Path(render_path) if render_path is not None else render_path_for()
     )
     base_output = (
         Path(output_dir)
         if output_dir is not None
-        else PROJECT_ROOT / "data" / "outputs" / transcript.stem / "preview"
+        else PROJECT_ROOT / "data" / "outputs" / "preview"
     )
 
     artifact: list[dict] = []
@@ -197,7 +204,7 @@ def build_preview(
 
 
 def load_render_file(render_path: str | Path) -> list[dict]:
-    """Read an existing `<name>.render.json`."""
+    """Read an existing `data/outputs/render.json`."""
     path = Path(render_path)
     if not path.is_file():
         raise FileNotFoundError(f"render file not found: {path}")
@@ -248,9 +255,13 @@ def _main() -> None:
     parser = argparse.ArgumentParser(
         description="Build the render preview for the confirmed cuts of a transcript."
     )
-    parser.add_argument("--transcript", required=True, help="source transcript JSON")
-    parser.add_argument("--panels", default=None, help="panels JSON (default: <stem>.panels.json)")
-    parser.add_argument("--video", default=None, help="source video (default: data/videos/<stem>.*)")
+    parser.add_argument(
+        "--transcript",
+        default=str(PROJECT_ROOT / "data" / "transcripts" / "transcript.json"),
+        help="source transcript JSON (default: data/transcripts/transcript.json)",
+    )
+    parser.add_argument("--panels", default=None, help="panels JSON (default: data/transcripts/panels.json)")
+    parser.add_argument("--video", default=None, help="source video (default: data/videos/current.*)")
     parser.add_argument("--render", default=None, help="render artifact path")
     parser.add_argument("--count", type=int, default=None, help="candidates per panel")
     parser.add_argument("--size", type=int, default=None, help="preview image size")
@@ -258,10 +269,8 @@ def _main() -> None:
     args = parser.parse_args()
 
     transcript = Path(args.transcript)
-    panels = Path(args.panels) if args.panels else transcript.with_name(
-        f"{transcript.stem}.panels.json"
-    )
-    video = Path(args.video) if args.video else resolve_video_path(transcript)
+    panels = Path(args.panels) if args.panels else transcript.with_name("panels.json")
+    video = Path(args.video) if args.video else resolve_video_path()
     artifact = build_preview(
         video,
         transcript,
@@ -274,7 +283,7 @@ def _main() -> None:
     total = sum(len(panel["candidates"]) for cut in artifact for panel in cut["panels"])
     print(f"video: {video}")
     print(f"cuts: {len(artifact)} | panels: {sum(len(c['panels']) for c in artifact)} | images: {total}")
-    print(f"artifact: {render_path_for(transcript) if args.render is None else args.render}")
+    print(f"artifact: {render_path_for() if args.render is None else args.render}")
     for cut in artifact:
         selected = ", ".join(
             f"P{panel['panel_index']}@{panel['selected_timestamp']:.2f}s"

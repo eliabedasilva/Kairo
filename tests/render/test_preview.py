@@ -125,7 +125,7 @@ def test_build_preview_writes_artifact_and_cropped_images(workspace, monkeypatch
     assert cut["output"] is None
     assert len(cut["panels"]) == 6
 
-    artifact_path = render_path_for(workspace["transcript"])
+    artifact_path = render_path_for()
     assert artifact_path.is_file()
     assert json.loads(artifact_path.read_text(encoding="utf-8")) == artifact
 
@@ -140,7 +140,7 @@ def test_build_preview_writes_artifact_and_cropped_images(workspace, monkeypatch
             image_path = workspace["root"] / candidate["image"]
             assert image_path.is_file()
             assert Image.open(image_path).size == (120, 120)
-            assert candidate["image"].startswith("data/outputs/clip/preview/C1/p")
+            assert candidate["image"].startswith("data/outputs/preview/C1/p")
             assert candidate["fallback"] is True
             assert candidate["face_box"] is None
 
@@ -242,7 +242,7 @@ def test_set_selection_updates_and_persists(workspace, monkeypatch):
     artifact = build_preview(
         workspace["video"], workspace["transcript"], workspace["panels"], preview_size=120
     )
-    render_path = render_path_for(workspace["transcript"])
+    render_path = render_path_for()
     target = artifact[0]["panels"][1]["candidates"][2]
 
     updated = set_selection(render_path, "C1", 2, 2)
@@ -268,14 +268,19 @@ def test_set_selection_requires_an_existing_render_file(tmp_path: Path):
         set_selection(tmp_path / "missing.render.json", "C1", 1, 0)
 
 
-def test_resolve_video_path_finds_the_video_by_stem(tmp_path: Path):
+def test_resolve_video_path_finds_the_single_current_video(tmp_path: Path):
     videos = tmp_path / "videos"
     videos.mkdir()
-    transcript = tmp_path / "clip.json"
-    transcript.write_text("[]", encoding="utf-8")
-    (videos / "clip.mkv").write_bytes(b"fake")
+    current = videos / "current.mkv"
+    current.write_bytes(b"fake")
 
-    assert resolve_video_path(transcript, videos_dir=videos) == videos / "clip.mkv"
+    assert resolve_video_path(videos_dir=videos) == current
 
-    with pytest.raises(FileNotFoundError, match="no video found for transcript 'other'"):
-        resolve_video_path(tmp_path / "other.json", videos_dir=videos)
+    (videos / "current.mp4").write_bytes(b"fake")
+    with pytest.raises(ValueError, match="multiple active videos"):
+        resolve_video_path(videos_dir=videos)
+
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    with pytest.raises(FileNotFoundError, match="no active video found"):
+        resolve_video_path(videos_dir=empty)
