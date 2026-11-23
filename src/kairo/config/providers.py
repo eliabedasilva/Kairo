@@ -7,6 +7,7 @@ from kairo.config.settings import (
     DEFAULT_GROQ_MODEL,
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OPENROUTER_MODEL,
+    Settings,
     load_settings,
 )
 
@@ -27,9 +28,10 @@ def build_model(
     model_id: str | None = None,
     temperature: float = 0.2,
     max_tokens: int = DEFAULT_MAX_TOKENS,
+    settings: Settings | None = None,
 ):
     """Build an Agno model for Ollama, OpenRouter, or Groq."""
-    cfg = load_settings()
+    cfg = settings or load_settings()
     resolved_provider = provider or cfg.llm_provider
 
     if resolved_provider == "ollama":

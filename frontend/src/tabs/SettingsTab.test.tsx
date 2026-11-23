@@ -1,0 +1,178 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import SettingsTab from "./SettingsTab";
+import {
+  defaultSettings,
+  jsonResponse,
+  settingsResponse,
+} from "../test/fixtures";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+function stubFetch(
+  handler: (url: string, init?: RequestInit) => Response | Promise<Response>,
+) {
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) =>
+      handler(String(input), init),
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function settingsStub(overrides: Partial<typeof settingsResponse> = {}) {
+  return stubFetch((url, init) => {
+    if (url === "/api/settings" && (!init || init.method === undefined)) {
+      return jsonResponse({ ...settingsResponse, ...overrides });
+    }
+    throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
+  });
+}
+
+async function renderLoaded() {
+  render(<SettingsTab />);
+  await screen.findByLabelText("Local Whisper model");
+}
+
+describe("SettingsTab", () => {
+  it("loads settings and never renders a stored key", async () => {
+    settingsStub();
+
+    render(<SettingsTab />);
+
+    expect(
+      (await screen.findByLabelText("Local Whisper model")) as HTMLInputElement,
+    ).toHaveProperty("value", "medium");
+    expect(
+      (screen.getByLabelText("OpenRouter API key") as HTMLInputElement).value,
+    ).toBe("");
+    expect(
+      screen.getByText("Configured in data/settings.json."),
+    ).toBeTruthy();
+    expect(screen.getByText("Not set.")).toBeTruthy();
+  });
+
+  it("saves the edited form and shows a confirmation", async () => {
+    let putBody: Record<string, unknown> | null = null;
+    stubFetch((url, init) => {
+      if (!init || init.method === undefined) {
+        return jsonResponse(settingsResponse);
+      }
+      putBody = JSON.parse(String(init.body));
+      return jsonResponse({
+        settings: { ...defaultSettings, render_candidate_count: 3 },
+        keys: settingsResponse.keys,
+      });
+    });
+
+    await renderLoaded();
+    fireEvent.change(screen.getByLabelText("Candidate frames per panel"), {
+      target: { value: "3" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(await screen.findByText("Settings saved.")).toBeTruthy();
+    expect(putBody).toMatchObject({
+      render_candidate_count: 3,
+      clear_keys: [],
+    });
+    expect(putBody).not.toHaveProperty("openrouter_api_key");
+  });
+
+  it("blocks saving out-of-range values with an inline error", async () => {
+    const fetchMock = settingsStub();
+
+    await renderLoaded();
+    fireEvent.change(screen.getByLabelText("Candidate frames per panel"), {
+      target: { value: "9" },
+    });
+
+    expect(screen.getByText("Use a whole number from 1 to 7.")).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Save settings" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("tests the draft settings and shows both check results", async () => {
+    let testBody: Record<string, unknown> | null = null;
+    stubFetch((url, init) => {
+      if (!init || init.method === undefined) {
+        return jsonResponse(settingsResponse);
+      }
+      if (url === "/api/settings/test" && init.method === "POST") {
+        testBody = JSON.parse(String(init.body));
+        return jsonResponse({
+          llm: { ok: true, message: "openrouter responded." },
+          transcription: { ok: false, message: "The Groq API key is not set." },
+        });
+      }
+      throw new Error(`unexpected ${init.method} ${url}`);
+    });
+
+    await renderLoaded();
+    fireEvent.change(screen.getByLabelText("Groq API key"), {
+      target: { value: "draft-key" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+
+    expect(await screen.findByText("LLM: openrouter responded.")).toBeTruthy();
+    expect(
+      screen.getByText("Transcription: The Groq API key is not set."),
+    ).toBeTruthy();
+    expect(testBody).toMatchObject({ groq_api_key: "draft-key" });
+  });
+
+  it("marks a saved key for removal and sends clear_keys", async () => {
+    let putBody: Record<string, unknown> | null = null;
+    stubFetch((url, init) => {
+      if (!init || init.method === undefined) {
+        return jsonResponse(settingsResponse);
+      }
+      putBody = JSON.parse(String(init.body));
+      return jsonResponse({
+        settings: defaultSettings,
+        keys: {
+          openrouter_api_key: { configured: false, source: null },
+          groq_api_key: { configured: false, source: null },
+        },
+      });
+    });
+
+    await renderLoaded();
+    fireEvent.click(screen.getByRole("button", { name: "Clear saved key" }));
+
+    expect(
+      screen.getByText("The saved key will be removed when you save."),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(await screen.findByText("Settings saved.")).toBeTruthy();
+    await waitFor(() => {
+      expect(putBody).toMatchObject({ clear_keys: ["openrouter_api_key"] });
+    });
+    expect(screen.getAllByText("Not set.").length).toBeGreaterThan(0);
+  });
+
+  it("shows a load error with a retry action", async () => {
+    stubFetch(() =>
+      jsonResponse(
+        { error: { code: "internal_error", message: "Settings failed." } },
+        false,
+      ),
+    );
+
+    render(<SettingsTab />);
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Settings failed.",
+    );
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+});

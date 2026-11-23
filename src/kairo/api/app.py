@@ -17,8 +17,10 @@ from fastapi.staticfiles import StaticFiles
 
 from kairo.agents.chat_store import ChatStore
 from kairo.api.errors import install_error_handlers
-from kairo.api.routes import chat_router, health_router, run_router
+from kairo.api.routes import chat_router, health_router, run_router, settings_router
 from kairo.api.routes.chat import run_chat_turn
+from kairo.config.checks import run_connection_checks
+from kairo.config.settings import DEFAULT_SETTINGS_PATH
 from kairo.run.paths import RunPaths
 from kairo.run.workspace import RunWorkspace
 
@@ -28,6 +30,7 @@ HOST = "127.0.0.1"
 PORT = 8000
 
 TurnRunner = Callable[[str, RunPaths, ChatStore], dict]
+ConnectionRunner = Callable[[object], dict]
 
 
 def create_app(
@@ -36,6 +39,8 @@ def create_app(
     workspace: RunWorkspace | None = None,
     chat_store: ChatStore | None = None,
     run_turn: TurnRunner | None = None,
+    settings_path: str | Path | None = None,
+    connection_check: ConnectionRunner | None = None,
 ) -> FastAPI:
     """Build the ASGI app: JSON routes first, then the built front-end."""
     active_paths = workspace.paths if workspace is not None else (paths or RunPaths())
@@ -48,11 +53,16 @@ def create_app(
     application.state.chat_store = active_chat
     application.state.run_turn = run_turn or run_chat_turn
     application.state.run_lock = threading.Lock()
+    application.state.settings_path = (
+        Path(settings_path) if settings_path is not None else DEFAULT_SETTINGS_PATH
+    )
+    application.state.connection_check = connection_check or run_connection_checks
 
     install_error_handlers(application)
     application.include_router(health_router)
     application.include_router(run_router)
     application.include_router(chat_router)
+    application.include_router(settings_router)
 
     if FRONTEND_DIST.is_dir():
         application.mount(

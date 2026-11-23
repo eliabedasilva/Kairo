@@ -113,10 +113,10 @@ Phases 0–11 record the completed foundation: transcription, the specialist age
 
 ## Phase 14 — App Shell and Settings
 **Goal:** replace the placeholder with the three-tab shell and a working Settings tab.
-- [ ] add Chat, Previews, and Settings navigation plus the global Clear action
-- [ ] implement Settings for providers, models, language, render options, masked keys, save, and connection test
-- [ ] add the settings routes (masked read, write, test)
-- [ ] cover the shell and Settings with component tests
+- [x] add Chat, Previews, and Settings navigation plus the global Clear action
+- [x] implement Settings for providers, models, language, render options, masked keys, save, and connection test
+- [x] add the settings routes (masked read, write, test)
+- [x] cover the shell and Settings with component tests
 - **Done:** the app opens with the three tabs, settings persist, keys are never returned to the front-end, and the connection test works.
 
 ## Phase 15 — Chat Tab

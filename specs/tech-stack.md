@@ -19,7 +19,7 @@ src/kairo/
       health.py
       run.py          #   state, video, transcribe, clear
       chat.py         #   persisted history, chat turn, default team runner
-      settings.py     #   (Phase 14) masked settings and connection test
+      settings.py     #   masked settings read/write + connection test
       render.py       #   (Phase 16) preview, selection, final image, download
   agents/             # Agno agents, prompts, and the composed team
     agent_transcript.py
@@ -46,13 +46,15 @@ src/kairo/
   config/             # local settings and provider factories
     settings.py
     providers.py
+    checks.py         #   draft LLM/transcription connection checks
 ```
 
 ```text
 frontend/src/
-  App.tsx             # three-tab shell and global Clear
+  App.tsx             # left-sidebar shell (three tabs) and global Clear
   api.ts              # typed fetch helpers and shared response types
   tabs/               # ChatTab, PreviewsTab, SettingsTab (Phases 14-16)
+  test/               # shared component-test fixtures
 ```
 
 Rules of thumb: `api/` only adapts HTTP to the core; `run/` owns the single active run and the fixed artifact layout; `agents/` holds every Agno agent and their English prompts; `transcript/` and `render/` are pure core; `config/` is the only place that reads credentials or builds models. The tab modules stay thin and call `api.ts`; no router or global state library is planned for the local MVP.
@@ -112,12 +114,12 @@ Clear semantics:
 
 ## Local Web App (approved)
 
-- **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js. The shell has three tabs: Chat, Previews, and Settings, plus a global Clear action. Tab state lives in React; no router or state library is planned for the local MVP.
+- **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js. The shell is a fixed left sidebar with Chat, Previews, and Settings, a three-line toggle that hides the sidebar completely, a dark/light theme switch persisted in `localStorage`, and the global Clear at the bottom. Tab state lives in React; no router or state library is planned for the local MVP.
 - **Back-end:** FastAPI in the thin adapter `src/kairo/api/app.py`, reusing the existing Python core; Uvicorn serves the ASGI app. Route groups cover health, run, chat, settings, and render.
-- **API contract:** synchronous JSON routes with a stable `{"error": {"code", "message"}}` body. `python-multipart` handles video uploads. The Phase 13 routes are `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`.
+- **API contract:** synchronous JSON routes with a stable `{"error": {"code", "message"}}` body. `python-multipart` handles video uploads. The Phase 13 routes are `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`. Phase 14 adds `GET /api/settings`, `PUT /api/settings`, and `POST /api/settings/test`.
 - **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
-- **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). The Settings tab edits the same values. Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs. Render settings (`render_candidate_count`, `render_preview_size`) and `max_video_seconds` follow the same precedence.
+- **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). The Settings tab edits the same values. Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs. Render settings (`render_candidate_count`, `render_preview_size`) and `max_video_seconds` follow the same precedence. Phase 14 adds masked key reads (`configured` + source only), a validated write that keeps an empty secret and clears only listed keys without copying `.env` secrets into the file, and a non-persisted connection test (`config/checks.py`) that runs one minimal LLM completion and reports transcription readiness. Invalid values return `422 invalid_settings`; malformed bodies remain `422 invalid_request`.
 - **Single run and chat persistence:** one active video and one chat. `ChatStore` wraps Agno's native `JsonDb` at `data/chat/` with the fixed session `kairo`. The team is rebuilt per chat request with that db/session. Clear calls `delete_session` and then clears the derived artifacts; the core workspace does not delete the chat store. `JsonDb` ships with Agno 3.1.12 and needs no additional dependency.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 

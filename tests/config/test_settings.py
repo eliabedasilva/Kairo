@@ -1,4 +1,8 @@
+import json
 from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
 
 from kairo.config.settings import (
     DEFAULT_LANGUAGE,
@@ -10,8 +14,11 @@ from kairo.config.settings import (
     DEFAULT_TRANSCRIBE_PROVIDER,
     DEFAULT_WHISPER_MODEL,
     Settings,
+    key_sources,
     load_settings,
+    public_settings,
     save_settings,
+    update_settings,
 )
 
 
@@ -94,3 +101,95 @@ def test_save_and_load_settings_precedence_over_env(tmp_path: Path, monkeypatch)
     assert loaded.transcribe_provider == "groq"
     assert loaded.whisper_model == "large-v3"
     assert loaded.groq_api_key == "json-key"
+
+
+def _values(**overrides):
+    base = {
+        "transcribe_provider": "local",
+        "whisper_model": "medium",
+        "groq_whisper_model": "whisper-large-v3-turbo",
+        "language": "en",
+        "render_candidate_count": 5,
+        "render_preview_size": 540,
+        "max_video_seconds": 300,
+        "llm_provider": "openrouter",
+        "ollama_model": "gpt-oss:120b-cloud",
+        "openrouter_model": "baidu/ernie-5.5-flash-preview:free",
+        "groq_model": "openai/gpt-oss-120b",
+    }
+    base.update(overrides)
+    return base
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("transcribe_provider", "whisper"),
+        ("llm_provider", "openai"),
+        ("render_candidate_count", 0),
+        ("render_candidate_count", 8),
+        ("render_preview_size", 0),
+        ("render_preview_size", 2000),
+        ("max_video_seconds", 0),
+        ("max_video_seconds", 301),
+        ("whisper_model", ""),
+    ],
+)
+def test_settings_reject_invalid_values(field, value):
+    with pytest.raises(ValidationError):
+        Settings(**{field: value})
+
+
+def test_public_settings_never_includes_secrets():
+    settings = Settings(openrouter_api_key="or-secret", groq_api_key="groq-secret")
+    public = public_settings(settings)
+    assert "llm_provider" in public
+    assert "openrouter_api_key" not in public
+    assert "groq_api_key" not in public
+
+
+def test_key_sources_reports_settings_env_and_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "env-key")
+    path = tmp_path / "settings.json"
+    update_settings(_values(), secrets={"openrouter_api_key": "saved-key"}, path=path)
+
+    sources = key_sources(path)
+    assert sources["openrouter_api_key"] == "settings"
+    assert sources["groq_api_key"] == "env"
+
+
+def test_update_settings_keeps_empty_secret_and_clears_on_request(tmp_path, monkeypatch):
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    path = tmp_path / "settings.json"
+
+    update_settings(_values(), secrets={"openrouter_api_key": "saved-key"}, path=path)
+    update_settings(_values(llm_provider="ollama"), path=path)
+
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert stored["openrouter_api_key"] == "saved-key"
+    assert stored["llm_provider"] == "ollama"
+
+    update_settings(_values(), clear_keys=["openrouter_api_key"], path=path)
+    assert "openrouter_api_key" not in json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_update_settings_does_not_copy_env_secret_into_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "env-secret")
+    path = tmp_path / "settings.json"
+
+    update_settings(_values(render_candidate_count=3), path=path)
+
+    stored = json.loads(path.read_text(encoding="utf-8"))
+    assert "openrouter_api_key" not in stored
+    assert load_settings(path).openrouter_api_key == "env-secret"
+    assert key_sources(path)["openrouter_api_key"] == "env"
+
+
+def test_update_settings_rejects_unknown_or_non_secret_fields(tmp_path):
+    path = tmp_path / "settings.json"
+    with pytest.raises(ValueError):
+        update_settings(_values(), secrets={"not_a_setting": "x"}, path=path)
+    with pytest.raises(ValueError):
+        update_settings(_values(), clear_keys=["llm_provider"], path=path)
+    with pytest.raises(ValueError):
+        update_settings({"not_a_setting": 1}, path=path)
