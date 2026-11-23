@@ -15,7 +15,7 @@ Replace the health-check placeholder with the three-tab shell and a working Sett
 
 ## Decisions (confirmed by the owner on 2026-11-23)
 
-1. **No router:** the active tab is React state in the shell; each tab is its own module under `frontend/src/tabs/`. Three tabs do not justify a router, and the URL will not reflect the tab (accepted trade-off).
+1. **No router and a fixed left sidebar:** the active tab is React state in the shell; each tab is its own module under `frontend/src/tabs/`. The shell follows the owner's sketch: a fixed left sidebar (independent of content scroll) with the three tab buttons, a collapse toggle, the theme switch, and the global Clear at the bottom, and the active tab in the content area. Collapsing hides the sidebar completely and leaves a three-line toggle in the top-left corner; below 720px the sidebar becomes a static top bar. Three tabs do not justify a router, and the URL will not reflect the tab (accepted trade-off).
 2. **Placeholders:** Chat and Previews render a titled empty state that points to the next phases, so navigation is demonstrable without pre-empting their work.
 3. **Global Clear is visible but disabled:** the shell renders the action with an explanation that it activates with the Chat tab (Phase 15). No `POST /api/clear` call from the UI in this phase.
 4. **Masked read:** `GET /api/settings` returns every non-secret field plus, for each key, only a `configured` flag and its source (`settings` or `env`). No key value, fragment, length, or hash is ever returned.
@@ -23,7 +23,8 @@ Replace the health-check placeholder with the three-tab shell and a working Sett
 6. **Validation in the model:** provider enums, candidate count 1–7, positive preview size, and `max_video_seconds` 1–300 are enforced by `Settings`; the API maps violations to `invalid_settings` (422).
 7. **Connection test:** `POST /api/settings/test` accepts optional draft values so the user can test before saving, never persists, and reports per-check results (`llm`, `transcription`). LLM is one minimal completion with the draft provider/model/key; transcription reports local readiness or validates the Groq key. Failures stay generic and never echo a key.
 8. **UI language:** English copy, consistent with the rest of the app.
-9. **Test approach:** route tests with `httpx` and injected fake checks; component tests with Vitest + Testing Library and `fetch` stubs. No provider calls and no model downloads in automated tests.
+9. **Theme:** dark is the default and light is available from the sidebar. The choice persists in `localStorage` (`kairo-theme`), applies before the first render, and is expressed with CSS variables on `data-theme`.
+10. **Test approach:** route tests with `httpx` and injected fake checks; component tests with Vitest + Testing Library and `fetch` stubs. No provider calls and no model downloads in automated tests.
 
 ## API contract
 
@@ -37,17 +38,17 @@ Error codes: `invalid_settings` for values that pass HTTP validation but violate
 
 ## UI
 
-- **Shell:** product name, three tab buttons with the active tab marked, and a global Clear action rendered disabled with a short reason.
+- **Shell:** fixed sidebar with the product mark, the API status dot, three tab buttons with the active tab marked, a collapse toggle, a dark/light theme switch, and a global Clear action rendered disabled with a short reason.
 - **Settings:** grouped fields — LLM (provider, model, Ollama host, keys), Transcription (provider, Whisper model, Groq model, language), Render (candidate count, preview size, max video seconds) — plus Save and Test connection, with pending, success, and error states.
 - **Key inputs:** never prefilled; they show "configured" (with source) or "not set", and offer replace and clear.
 
 ## Tasks
 
 - [x] 1. **Design & contracts (owner-guided)** — confirm the decisions, route shapes, error codes, and that no new dependency is needed.
-- [ ] 2. **Settings backend** — extend `Settings` validation, add the settings routes/schemas and a thin provider-check service, register the router, and cover masked read, write persistence and precedence, empty/clear secrets, validation errors, draft connection test with fakes, and absence of secrets in responses and logs. Touches: `src/kairo/config/`, `src/kairo/api/`, `tests/api/`, `tests/config/`.
-- [ ] 3. **App shell** — implement tab navigation, Chat/Previews placeholders, the disabled global Clear action, and typed `api.ts` helpers; cover navigation and the disabled Clear state with component tests. Touches: `frontend/src/`.
-- [ ] 4. **Settings tab** — build the form from `GET`, track dirty state, save via `PUT`, run the connection test, render masked key states and client-side validation, and cover load, save, test, and error paths with component tests. Touches: `frontend/src/tabs/`, `frontend/src/api.ts`.
-- [ ] 5. **Validation and close** — run the full Python and front-end suites, exercise the app locally, update `tech-stack.md` and `roadmap.md`, and record the validation result here.
+- [x] 2. **Settings backend** — extend `Settings` validation, add the settings routes/schemas and a thin provider-check service, register the router, and cover masked read, write persistence and precedence, empty/clear secrets, validation errors, draft connection test with fakes, and absence of secrets in responses and logs. Touches: `src/kairo/config/`, `src/kairo/api/`, `tests/api/`, `tests/config/`.
+- [x] 3. **App shell** — implement tab navigation, Chat/Previews placeholders, the disabled global Clear action, and typed `api.ts` helpers; cover navigation and the disabled Clear state with component tests. Touches: `frontend/src/`.
+- [x] 4. **Settings tab** — build the form from `GET`, track dirty state, save via `PUT`, run the connection test, render masked key states and client-side validation, and cover load, save, test, and error paths with component tests. Touches: `frontend/src/tabs/`, `frontend/src/api.ts`.
+- [x] 5. **Validation and close** — run the full Python and front-end suites, exercise the app locally, update `tech-stack.md` and `roadmap.md`, and record the validation result here.
 
 ## Validate
 
@@ -58,6 +59,15 @@ Error codes: `invalid_settings` for values that pass HTTP validation but violate
 - The connection test uses draft values without persisting, reports each check separately, and leaks no key on failure.
 - The app opens with the three tabs, switching works, Clear is present but disabled, and Settings survives a reload.
 - The existing health check and the built front-end served by `kairo-web` still work.
+
+## Validation result
+
+- `poetry run pytest -q` → **190 passed**; `poetry run ruff check src tests` clean.
+- `npm test --prefix frontend` → **14 passed**; `npm run build --prefix frontend` clean.
+- Manual run at `127.0.0.1:8000`: the fixed sidebar shows Chat, Previews, Settings, the theme switch, and the disabled Clear; collapsing hides the sidebar completely and leaves a three-line toggle in the top-left, the light theme applies and persists, Settings loads masked values, and the connection test reports the LLM as not configured (no key) and local Whisper as ready, with no console errors.
+- The live run caught a real regression: the connection-test schema rejected `language` and the render fields, returning `invalid_request`. It now accepts the full form payload, and a route test sends the whole draft.
+- No new dependency was needed. `Settings` validation, masked reads, and file writes live in `config/`; `api/routes/settings.py` only adapts HTTP.
+- Saving was exercised against temporary paths in tests; the real `data/settings.json` was not modified during the manual run.
 
 ## Out of scope
 
