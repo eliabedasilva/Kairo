@@ -23,6 +23,11 @@ def _write_json(path: Path, payload: object) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
 
 
+def _write_chat_store(paths: RunPaths) -> None:
+    paths.chat.mkdir(parents=True, exist_ok=True)
+    (paths.chat / "agno_sessions.json").write_text("[]", encoding="utf-8")
+
+
 def _source(tmp_path: Path, name: str = "input.mp4", data: bytes = b"video") -> Path:
     path = tmp_path / name
     path.write_bytes(data)
@@ -92,7 +97,7 @@ def test_start_new_run_replaces_and_resets_the_previous_run(
     _write_json(ws.paths.cuts, [{"id": "C1"}])
     _write_json(ws.paths.panels, [{"cut_id": "C1"}])
     _write_json(ws.paths.render, [{"cut_id": "C1"}])
-    _write_json(ws.paths.chat, {"messages": []})
+    _write_chat_store(ws.paths)
     (ws.paths.preview_dir / "C1").mkdir(parents=True)
     (ws.paths.preview_dir / "C1" / "p1_c0.png").write_bytes(b"png")
     (ws.paths.outputs_dir / "C1.png").write_bytes(b"png")
@@ -108,7 +113,7 @@ def test_start_new_run_replaces_and_resets_the_previous_run(
     assert not ws.paths.cuts.exists()
     assert not ws.paths.panels.exists()
     assert not ws.paths.render.exists()
-    assert not ws.paths.chat.exists()
+    assert ws.paths.chat.is_dir()
     assert not ws.paths.preview_dir.exists()
     assert list(ws.paths.outputs_dir.glob("*.png")) == []
     assert ws.paths.settings.is_file()
@@ -201,7 +206,7 @@ def test_transcribe_force_replaces_and_clears_derived_artifacts(
     _write_json(ws.paths.cuts, [{"id": "C1"}])
     _write_json(ws.paths.panels, [{"cut_id": "C1"}])
     _write_json(ws.paths.render, [{"cut_id": "C1"}])
-    _write_json(ws.paths.chat, {"messages": []})
+    _write_chat_store(ws.paths)
     (ws.paths.preview_dir / "C1").mkdir(parents=True)
     (ws.paths.preview_dir / "C1" / "p1_c0.png").write_bytes(b"png")
     (ws.paths.outputs_dir / "C1.png").write_bytes(b"png")
@@ -214,7 +219,7 @@ def test_transcribe_force_replaces_and_clears_derived_artifacts(
     assert not ws.paths.cuts.exists()
     assert not ws.paths.panels.exists()
     assert not ws.paths.render.exists()
-    assert not ws.paths.chat.exists()
+    assert ws.paths.chat.is_dir()
     assert not ws.paths.preview_dir.exists()
     assert list(ws.paths.outputs_dir.glob("*.png")) == []
     assert ws.paths.current_video is not None
@@ -263,7 +268,7 @@ def test_clear_chat_preserves_video_transcript_and_settings(
     _write_json(ws.paths.cuts, [{"id": "C1"}])
     _write_json(ws.paths.panels, [{"cut_id": "C1"}])
     _write_json(ws.paths.render, [{"cut_id": "C1"}])
-    _write_json(ws.paths.chat, {"messages": []})
+    _write_chat_store(ws.paths)
     (ws.paths.preview_dir / "C1").mkdir(parents=True)
     (ws.paths.preview_dir / "C1" / "p1_c0.png").write_bytes(b"png")
     (ws.paths.outputs_dir / "C1.png").write_bytes(b"png")
@@ -277,10 +282,10 @@ def test_clear_chat_preserves_video_transcript_and_settings(
     assert not ws.paths.cuts.exists()
     assert not ws.paths.panels.exists()
     assert not ws.paths.render.exists()
-    assert not ws.paths.chat.exists()
+    assert ws.paths.chat.is_dir()
     assert not ws.paths.preview_dir.exists()
     assert list(ws.paths.outputs_dir.glob("*.png")) == []
-    assert ws.paths.chat in removed
+    assert ws.paths.chat not in removed
 
 
 def test_reset_removes_the_run_and_preserves_settings(tmp_path: Path, make_workspace):
@@ -288,12 +293,13 @@ def test_reset_removes_the_run_and_preserves_settings(tmp_path: Path, make_works
     ws.start_new_run(_source(tmp_path))
     ws.transcribe()
     ws.paths.settings.write_text('{"max_video_seconds": 300}', encoding="utf-8")
+    _write_chat_store(ws.paths)
 
     ws.reset()
 
     assert ws.paths.current_video is None
     assert not ws.paths.transcript.exists()
-    assert not ws.paths.chat.exists()
+    assert ws.paths.chat.is_dir()
     assert ws.paths.settings.is_file()
 
 

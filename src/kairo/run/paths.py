@@ -86,7 +86,8 @@ class RunPaths:
 
     @property
     def chat(self) -> Path:
-        return self.data_dir / "chat.json"
+        """Agno `JsonDb` directory for the single chat session."""
+        return self.data_dir / "chat"
 
     @property
     def settings(self) -> Path:
