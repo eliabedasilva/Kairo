@@ -2,9 +2,11 @@
 
 import json
 import os
+from collections.abc import Iterable, Mapping
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_SETTINGS_PATH = PROJECT_ROOT / "data" / "settings.json"
@@ -23,27 +25,46 @@ DEFAULT_OLLAMA_MODEL = "gpt-oss:120b-cloud"
 DEFAULT_OPENROUTER_MODEL = "baidu/ernie-5.5-flash-preview:free"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
 
+# Secret fields exposed to the API only as presence/source flags.
+SECRET_FIELDS: dict[str, str] = {
+    "openrouter_api_key": "OPENROUTER_API_KEY",
+    "groq_api_key": "GROQ_API_KEY",
+}
+
+TRANSCRIBE_PROVIDERS = ("local", "groq")
+LLM_PROVIDERS = ("ollama", "openrouter", "groq")
+
 
 class Settings(BaseModel):
     """Runtime settings for transcription, LLM providers, and credentials."""
 
-    transcribe_provider: str = DEFAULT_TRANSCRIBE_PROVIDER
-    whisper_model: str = DEFAULT_WHISPER_MODEL
-    groq_whisper_model: str = DEFAULT_GROQ_WHISPER_MODEL
-    language: str = DEFAULT_LANGUAGE
+    transcribe_provider: Literal["local", "groq"] = DEFAULT_TRANSCRIBE_PROVIDER
+    whisper_model: str = Field(default=DEFAULT_WHISPER_MODEL, min_length=1)
+    groq_whisper_model: str = Field(default=DEFAULT_GROQ_WHISPER_MODEL, min_length=1)
+    language: str = Field(default=DEFAULT_LANGUAGE, min_length=1)
 
-    render_candidate_count: int = DEFAULT_RENDER_CANDIDATE_COUNT
-    render_preview_size: int = DEFAULT_RENDER_PREVIEW_SIZE
-    max_video_seconds: int = DEFAULT_MAX_VIDEO_SECONDS
+    render_candidate_count: int = Field(default=DEFAULT_RENDER_CANDIDATE_COUNT, ge=1, le=7)
+    render_preview_size: int = Field(default=DEFAULT_RENDER_PREVIEW_SIZE, ge=64, le=1080)
+    max_video_seconds: int = Field(default=DEFAULT_MAX_VIDEO_SECONDS, ge=1, le=300)
 
-    llm_provider: str = DEFAULT_LLM_PROVIDER
-    ollama_model: str = DEFAULT_OLLAMA_MODEL
-    openrouter_model: str = DEFAULT_OPENROUTER_MODEL
-    groq_model: str = DEFAULT_GROQ_MODEL
+    llm_provider: Literal["ollama", "openrouter", "groq"] = DEFAULT_LLM_PROVIDER
+    ollama_model: str = Field(default=DEFAULT_OLLAMA_MODEL, min_length=1)
+    openrouter_model: str = Field(default=DEFAULT_OPENROUTER_MODEL, min_length=1)
+    groq_model: str = Field(default=DEFAULT_GROQ_MODEL, min_length=1)
 
     ollama_host: str | None = None
     openrouter_api_key: str | None = None
     groq_api_key: str | None = None
+
+    @field_validator("ollama_host", "openrouter_api_key", "groq_api_key", mode="before")
+    @classmethod
+    def _blank_to_none(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            cleaned = value.strip()
+            return cleaned or None
+        return value
 
 
 def _env_defaults() -> dict[str, str | None]:
@@ -68,22 +89,35 @@ def _env_defaults() -> dict[str, str | None]:
     }
 
 
+def _target_path(path: str | Path | None) -> Path:
+    return Path(path) if path is not None else DEFAULT_SETTINGS_PATH
+
+
+def _read_saved(target: Path) -> dict[str, object]:
+    """Read the persisted JSON file, ignoring malformed or unknown entries."""
+    if not target.is_file():
+        return {}
+    try:
+        saved = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(saved, dict):
+        return {}
+    return {key: value for key, value in saved.items() if key in Settings.model_fields}
+
+
 def load_settings(path: str | Path | None = None) -> Settings:
     """Load settings with precedence: data/settings.json > env > default."""
-    target = Path(path) if path is not None else DEFAULT_SETTINGS_PATH
     merged: dict[str, object] = dict(_env_defaults())
-    if target.is_file():
-        saved = json.loads(target.read_text(encoding="utf-8"))
-        if isinstance(saved, dict):
-            for key, value in saved.items():
-                if value is not None and value != "":
-                    merged[key] = value
+    for key, value in _read_saved(_target_path(path)).items():
+        if value is not None and value != "":
+            merged[key] = value
     return Settings.model_validate(merged)
 
 
 def save_settings(settings: Settings | dict[str, object], path: str | Path | None = None) -> Settings:
     """Validate and persist settings to data/settings.json."""
-    target = Path(path) if path is not None else DEFAULT_SETTINGS_PATH
+    target = _target_path(path)
     validated = settings if isinstance(settings, Settings) else Settings.model_validate(settings)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(
@@ -91,3 +125,66 @@ def save_settings(settings: Settings | dict[str, object], path: str | Path | Non
         encoding="utf-8",
     )
     return validated
+
+
+def public_settings(settings: Settings) -> dict[str, object]:
+    """Return every setting except the secret fields."""
+    return settings.model_dump(exclude=set(SECRET_FIELDS))
+
+
+def key_sources(path: str | Path | None = None) -> dict[str, str | None]:
+    """Report where each secret comes from without returning its value."""
+    saved = _read_saved(_target_path(path))
+    sources: dict[str, str | None] = {}
+    for field, env_name in SECRET_FIELDS.items():
+        value = saved.get(field)
+        if isinstance(value, str) and value.strip():
+            sources[field] = "settings"
+        elif os.getenv(env_name):
+            sources[field] = "env"
+        else:
+            sources[field] = None
+    return sources
+
+
+def update_settings(
+    values: Mapping[str, object],
+    *,
+    secrets: Mapping[str, object] | None = None,
+    clear_keys: Iterable[str] = (),
+    path: str | Path | None = None,
+) -> Settings:
+    """Validate and merge settings without copying env keys into the file.
+
+    Non-secret fields are replaced by `values`. Secrets only change when a
+    non-empty value is provided or when they are listed in `clear_keys`; an
+    empty secret keeps whatever is already stored.
+    """
+    target = _target_path(path)
+    clear_keys = list(clear_keys)
+    unknown = [key for key in (*values, *(secrets or {}), *clear_keys) if key not in Settings.model_fields]
+    if unknown:
+        raise ValueError(f"unknown setting: {min(set(unknown))}")
+
+    payload = _read_saved(target)
+    payload.update(values)
+
+    for field, value in (secrets or {}).items():
+        if field not in SECRET_FIELDS:
+            raise ValueError(f"{field} is not a secret setting")
+        cleaned = value.strip() if isinstance(value, str) else value
+        if cleaned:
+            payload[field] = cleaned
+
+    for field in clear_keys:
+        if field not in SECRET_FIELDS:
+            raise ValueError(f"{field} is not a secret setting")
+        payload.pop(field, None)
+
+    Settings.model_validate({**_env_defaults(), **payload})
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2),
+        encoding="utf-8",
+    )
+    return load_settings(target)

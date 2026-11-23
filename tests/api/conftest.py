@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from kairo.api.app import create_app
+from kairo.config.checks import CheckResult
 from kairo.run.paths import RunPaths
 from kairo.run.state import VideoInfo
 from kairo.run.workspace import RunWorkspace
@@ -36,6 +37,7 @@ class ApiHarness:
     paths: RunPaths
     workspace: RunWorkspace
     chat: FakeChatStore
+    settings_path: Path
     transcribe_calls: list[Path] = field(default_factory=list)
 
 
@@ -43,6 +45,7 @@ class ApiHarness:
 def api(tmp_path: Path) -> ApiHarness:
     paths = RunPaths(root=tmp_path)
     calls: list[Path] = []
+    settings_path = tmp_path / "settings.json"
 
     def fake_transcribe(video):
         calls.append(Path(video))
@@ -71,6 +74,11 @@ def api(tmp_path: Path) -> ApiHarness:
         workspace=workspace,
         chat_store=chat,
         run_turn=fake_run_turn,
+        settings_path=settings_path,
+        connection_check=lambda settings: {
+            "llm": CheckResult(True, "llm ok"),
+            "transcription": CheckResult(True, "transcription ok"),
+        },
     )
     return ApiHarness(
         client=TestClient(application),
@@ -78,6 +86,7 @@ def api(tmp_path: Path) -> ApiHarness:
         paths=paths,
         workspace=workspace,
         chat=chat,
+        settings_path=settings_path,
         transcribe_calls=calls,
     )
 

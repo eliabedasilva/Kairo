@@ -1,8 +1,8 @@
 """Pydantic request and response models for the local API."""
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 __all__ = [
     "ChatHistoryResponse",
@@ -10,8 +10,14 @@ __all__ = [
     "ChatRequest",
     "ChatResponse",
     "ClearResponse",
+    "ConnectionCheck",
+    "ConnectionTestRequest",
+    "ConnectionTestResponse",
     "ErrorInfo",
     "ErrorResponse",
+    "KeyState",
+    "SettingsResponse",
+    "SettingsUpdate",
     "TranscribeResponse",
     "VideoResponse",
 ]
@@ -59,3 +65,68 @@ class ErrorInfo(BaseModel):
 
 class ErrorResponse(BaseModel):
     error: ErrorInfo
+
+
+class KeyState(BaseModel):
+    """Presence and origin of a secret setting; never the value itself."""
+
+    configured: bool
+    source: Literal["settings", "env"] | None = None
+
+
+class SettingsResponse(BaseModel):
+    settings: dict[str, Any]
+    keys: dict[str, KeyState]
+
+
+class SettingsUpdate(BaseModel):
+    """Full non-secret payload; secrets are optional and empty means unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    transcribe_provider: Any
+    whisper_model: Any
+    groq_whisper_model: Any
+    language: Any
+    render_candidate_count: Any
+    render_preview_size: Any
+    max_video_seconds: Any
+    llm_provider: Any
+    ollama_model: Any
+    openrouter_model: Any
+    groq_model: Any
+    ollama_host: Any = None
+    openrouter_api_key: Any = None
+    groq_api_key: Any = None
+    clear_keys: list[str] = Field(default_factory=list)
+
+
+class ConnectionTestRequest(BaseModel):
+    """Optional draft values so the user can test before saving."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    transcribe_provider: Any = None
+    whisper_model: Any = None
+    groq_whisper_model: Any = None
+    language: Any = None
+    render_candidate_count: Any = None
+    render_preview_size: Any = None
+    max_video_seconds: Any = None
+    llm_provider: Any = None
+    ollama_model: Any = None
+    openrouter_model: Any = None
+    groq_model: Any = None
+    ollama_host: Any = None
+    openrouter_api_key: Any = None
+    groq_api_key: Any = None
+
+
+class ConnectionCheck(BaseModel):
+    ok: bool
+    message: str
+
+
+class ConnectionTestResponse(BaseModel):
+    llm: ConnectionCheck
+    transcription: ConnectionCheck
