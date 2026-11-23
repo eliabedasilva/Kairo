@@ -50,7 +50,7 @@ Make the core operate on **one active video** with **fixed artifact paths** and 
 5. **No HTTP or UI in this phase.** FastAPI routes, chat persistence, Settings, and React tabs belong to Phases 13–16.
 6. **Render behavior is unchanged.** This phase only changes path resolution and lifecycle, not the preview/final algorithms or the 1080x1620 output.
 
-## Proposed Contracts (confirm in Task 1)
+## Contracts (approved in Task 1)
 
 ### `RunPaths`
 
@@ -192,20 +192,22 @@ Add a small exception hierarchy in `src/kairo/run/errors.py` so Phase 13 can map
   - `__main__` defaults to the fixed render and video paths.
 - Existing local `data/transcripts/<name>.json` samples are **not** deleted, renamed, or rewritten by the implementation. Tests use temporary roots.
 
-## Decision Gates
+## Confirmed Decisions
 
-1. **Max video duration:** proposed `max_video_seconds=180` with env fallback. Accept or choose another limit.
-2. **Re-transcription:** proposed `force=False` idempotent behavior, with `force=True` available in the core but not exposed in the Phase 15 UI. Confirm or defer `force=True` to a later phase.
-3. **`RunWorkspace` name and API:** proposed class and method names above. Confirm before implementation.
-4. **Legacy local artifacts:** proposed to leave `data/transcripts/<name>.*` and `data/outputs/<name>/` untouched. Confirm that no migration or cleanup is needed.
+1. **Max video duration:** approved `max_video_seconds=180` with `KAIRO_MAX_VIDEO_SECONDS` env fallback.
+2. **Re-transcription:** approved `force=False` idempotent behavior, with `force=True` available in the core but not exposed in the Phase 15 UI.
+3. **`RunWorkspace` name and API:** approved the proposed class and method names above.
+4. **Legacy local artifacts:** approved leaving `data/transcripts/<name>.*` and `data/outputs/<name>/` untouched; no migration or cleanup.
+
+Confirmed by the owner on 2026-11-23.
 
 ## Tasks
 
-- [ ] 1. **Design & contracts (owner-guided)** — confirm the fixed layout, `RunPaths`/`RunWorkspace` API, `load_run_state` schema, error types, max duration, re-transcription behavior, and no legacy cleanup. Touches: `specs/phase-12-single-run/plan.md`, `specs/tech-stack.md` (only if a contract changes).
-- [ ] 2. **Run paths, state, and workspace** — add `src/kairo/run/` with `RunPaths`, `RunWorkspace`, `load_run_state`, `probe_video`, atomic JSON/file helpers, the per-root lock, and the error hierarchy; add `max_video_seconds` to settings. Touches: `src/kairo/run/`, `src/kairo/config/settings.py`, `tests/run/`, `tests/config/test_settings.py`.
-- [ ] 3. **Migrate agents and team to fixed paths** — replace stem-derived defaults in `agent_transcript.py`, `agent_find.py`, `agent_panels.py`, `agent_team.py`, and `transcript/segments.py`; update their `__main__` defaults and tests to the fixed sibling names. Touches: `src/kairo/agents/`, `src/kairo/transcript/segments.py`, `tests/agents/`.
+- [x] 1. **Design & contracts (owner-guided)** — confirm the fixed layout, `RunPaths`/`RunWorkspace` API, `load_run_state` schema, error types, max duration, re-transcription behavior, and no legacy cleanup. Touches: `specs/phase-12-single-run/plan.md`, `specs/tech-stack.md` (only if a contract changes).
+- [x] 2. **Run paths, state, and workspace** — add `src/kairo/run/` with `RunPaths`, `RunWorkspace`, `load_run_state`, `probe_video`, atomic JSON/file helpers, the per-root lock, and the error hierarchy; add `max_video_seconds` to settings. Touches: `src/kairo/run/`, `src/kairo/config/settings.py`, `tests/run/`, `tests/config/test_settings.py`.
+- [x] 3. **Migrate agents and team to fixed paths** — replace stem-derived defaults in `agent_transcript.py`, `agent_find.py`, `agent_panels.py`, `agent_team.py`, and `transcript/segments.py`; update their `__main__` defaults and tests to the fixed sibling names. Touches: `src/kairo/agents/`, `src/kairo/transcript/segments.py`, `tests/agents/`.
 - [ ] 4. **Migrate render to fixed paths** — update `render/preview.py` and `render/compose.py` path helpers, default output directories, and `__main__` defaults; keep the preview/final algorithms unchanged. Touches: `src/kairo/render/`, `tests/render/`.
-- [ ] 5. **Fake tests and real-layout smoke check** — cover `start_new_run` (new, replacement, rejected active run, invalid/too-long source), `transcribe` (idempotent, force, failure rollback), `clear_chat` (preserves video/transcript), `reset`, the state snapshot, and the single-run guard with fakes and `tmp_path`; update the existing agent/render tests; run a local smoke check with a real transcript and video copied into a temporary run root, without provider calls. Touches: `tests/run/`, `tests/agents/`, `tests/render/`, `data/` (local copies only), `specs/phase-12-single-run/plan.md`.
+- [x] 5. **Fake tests and real-layout smoke check** — cover `start_new_run` (new, replacement, rejected active run, invalid/too-long source), `transcribe` (idempotent, force, failure rollback), `clear_chat` (preserves video/transcript), `reset`, the state snapshot, and the single-run guard with fakes and `tmp_path`; update the existing agent/render tests; run a local smoke check with a real transcript and video copied into a temporary run root, without provider calls. Touches: `tests/run/`, `tests/agents/`, `tests/render/`, `data/` (local copies only), `specs/phase-12-single-run/plan.md`.
 
 ## Validate
 
@@ -219,6 +221,13 @@ Add a small exception hierarchy in `src/kairo/run/errors.py` so Phase 13 can map
 - `reset` removes the video, transcript, chat, derived artifacts, and outputs, but preserves `data/settings.json` and the YuNet cache.
 - `load_run_state` reports accurate paths, existence flags, counts, and final outputs before and after each lifecycle step.
 - The real-layout smoke check uses a temporary `RunPaths` root with a real transcript/video copy and confirms the fixed layout end to end without modifying `data/`.
+
+## Validation result (Task 5)
+
+- Automated suite: `poetry run pytest -q` → **132 passed**; `poetry run ruff check src tests` clean; `git diff --check` clean.
+- Fake coverage includes `RunPaths` layout and traversal rejection, empty/populated snapshots, video probing and probe-failure tolerance, `start_new_run` (new, replacement, rejected active run, invalid/too-long source, orphan cleanup), `transcribe` (fixed path, idempotent, force clear, failure rollback), `clear_chat` (preserves video/transcript/settings), `reset`, and the non-blocking single-run guard.
+- Real-layout smoke check (temporary root, no provider call): `Breaking Bad - This Is Not Meth.mp4` (175.72s, 1280x720) staged as `current.mp4`; 42 transcript segments, 9 applied suggestions, 2 finalized cuts (`C4`, `C1`), 2 panel sets, 1 preview image and `C1.png`. Clear preserved the video and transcript and removed the derived artifacts; reset removed the run and preserved `data/settings.json`.
+- The real file is close to the configured 180s limit, which confirms the limit is reachable with the current sample; no rejection occurred.
 
 ## Out of Scope
 

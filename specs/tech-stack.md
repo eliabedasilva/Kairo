@@ -24,8 +24,12 @@ src/kairo/
     agent_panels.py
     agent_team.py
     prompts.py
-  run/                # (Phase 12) single-run state, fixed paths, lifecycle (working name)
+  run/                # (Phase 12) single-run state, fixed paths, lifecycle
     __init__.py
+    paths.py          #   RunPaths and the fixed data layout
+    state.py          #   RunState snapshot + OpenCV video probe
+    workspace.py      #   start/replace, transcribe, clear, reset, single-run lock
+    errors.py         #   lifecycle exceptions for the Phase 13 API mapping
   transcript/         # audio -> timestamped segments
     transcribe.py
     segments.py       #   shared segment utilities used by the agents
@@ -95,6 +99,7 @@ Clear semantics:
 - A **new upload**, after confirmation, deletes the video, the transcript, the chat, and all derived artifacts before saving the new video.
 - `data/settings.json` and the YuNet model cache are never cleared.
 - The video keeps its original extension; only one `current.*` file exists at a time.
+- Uploads are validated against `.mp4`, `.mov`, `.mkv`, `.avi`, and `.webm`, and against `max_video_seconds` (default 180, `KAIRO_MAX_VIDEO_SECONDS`). The limit is configurable through the same settings precedence as the render options.
 
 ### `Pillow` — image assembly and captions
 - Pixel-perfect 1080x1620 2x3 grid, joined with no gaps.
@@ -107,7 +112,7 @@ Clear semantics:
 - **Back-end:** FastAPI in the thin adapter `src/kairo/api/app.py`, reusing the existing Python core; Uvicorn serves the ASGI app. Route groups cover health, run, chat, settings, and render.
 - **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
-- **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). The Settings tab edits the same values. Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs. Render settings (`render_candidate_count`, `render_preview_size`) follow the same precedence.
+- **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). The Settings tab edits the same values. Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs. Render settings (`render_candidate_count`, `render_preview_size`) and `max_video_seconds` follow the same precedence.
 - **Single run and chat persistence:** one active video and one chat. The chat uses Agno's native `JsonDb` at `data/chat.json` with a fixed session; Clear deletes that session and the derived artifacts. `JsonDb` ships with Agno 3.1.12 and needs no additional dependency.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
