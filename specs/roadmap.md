@@ -105,10 +105,10 @@ Phases 0–11 record the completed foundation: transcription, the specialist age
 
 ## Phase 13 — Run API and Persisted Chat
 **Goal:** expose the single-run lifecycle and the persisted chat over HTTP.
-- [ ] persist the single chat with Agno `JsonDb` (`data/chat.json`, fixed session)
-- [ ] add `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `POST /api/chat`, and `POST /api/clear`
-- [ ] make Clear reset the session and derived artifacts while preserving the video and transcript
-- [ ] add the single-run guard and standardized errors
+- [x] persist the single chat with Agno `JsonDb` (`data/chat/`, fixed session)
+- [x] add `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`
+- [x] make Clear reset the session and derived artifacts while preserving the video and transcript
+- [x] add the single-run guard and standardized errors
 - **Done:** the API supports upload, transcription, multi-turn chat, and Clear; the conversation survives a restart; Clear preserves the video and transcript.
 
 ## Phase 14 — App Shell and Settings
