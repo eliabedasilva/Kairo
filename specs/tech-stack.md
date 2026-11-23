@@ -99,7 +99,7 @@ Clear semantics:
 - A **new upload**, after confirmation, deletes the video, the transcript, the chat, and all derived artifacts before saving the new video.
 - `data/settings.json` and the YuNet model cache are never cleared.
 - The video keeps its original extension; only one `current.*` file exists at a time.
-- Uploads are validated against `.mp4`, `.mov`, `.mkv`, `.avi`, and `.webm`, and against `max_video_seconds` (default 180, `KAIRO_MAX_VIDEO_SECONDS`). The limit is configurable through the same settings precedence as the render options.
+- Uploads are validated against `.mp4`, `.mov`, `.mkv`, `.avi`, and `.webm`, and against `max_video_seconds` (default 300, `KAIRO_MAX_VIDEO_SECONDS`). The limit is configurable through the same settings precedence as the render options.
 
 ### `Pillow` — image assembly and captions
 - Pixel-perfect 1080x1620 2x3 grid, joined with no gaps.

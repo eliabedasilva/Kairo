@@ -160,7 +160,7 @@ Missing files produce `false`, `0`, `null`, or empty lists. The snapshot is the 
 ### Video validation
 
 - Accepted suffixes: `.mp4`, `.mov`, `.mkv`, `.avi`, `.webm` (same as the current render helper).
-- Add `max_video_seconds` to `src/kairo/config/settings.py`, default **180**, with `KAIRO_MAX_VIDEO_SECONDS` env fallback. Reject longer videos with `VideoTooLongError`.
+- Add `max_video_seconds` to `src/kairo/config/settings.py`, default **300**, with `KAIRO_MAX_VIDEO_SECONDS` env fallback. Reject longer videos with `VideoTooLongError`.
 - Probe duration, width, and height with OpenCV (`cv2.VideoCapture`). Return a `VideoInfo(duration: float | None, width: int | None, height: int | None)`. If duration cannot be determined, accept the file with `duration=None` and a warning instead of rejecting a potentially valid container.
 - Invalid or missing source: `InvalidVideoError`.
 
@@ -194,7 +194,7 @@ Add a small exception hierarchy in `src/kairo/run/errors.py` so Phase 13 can map
 
 ## Confirmed Decisions
 
-1. **Max video duration:** approved `max_video_seconds=180` with `KAIRO_MAX_VIDEO_SECONDS` env fallback.
+1. **Max video duration:** approved `max_video_seconds=300` with `KAIRO_MAX_VIDEO_SECONDS` env fallback.
 2. **Re-transcription:** approved `force=False` idempotent behavior, with `force=True` available in the core but not exposed in the Phase 15 UI.
 3. **`RunWorkspace` name and API:** approved the proposed class and method names above.
 4. **Legacy local artifacts:** approved leaving `data/transcripts/<name>.*` and `data/outputs/<name>/` untouched; no migration or cleanup.
@@ -227,7 +227,7 @@ Confirmed by the owner on 2026-11-23.
 - Automated suite: `poetry run pytest -q` → **132 passed**; `poetry run ruff check src tests` clean; `git diff --check` clean.
 - Fake coverage includes `RunPaths` layout and traversal rejection, empty/populated snapshots, video probing and probe-failure tolerance, `start_new_run` (new, replacement, rejected active run, invalid/too-long source, orphan cleanup), `transcribe` (fixed path, idempotent, force clear, failure rollback), `clear_chat` (preserves video/transcript/settings), `reset`, and the non-blocking single-run guard.
 - Real-layout smoke check (temporary root, no provider call): `Breaking Bad - This Is Not Meth.mp4` (175.72s, 1280x720) staged as `current.mp4`; 42 transcript segments, 9 applied suggestions, 2 finalized cuts (`C4`, `C1`), 2 panel sets, 1 preview image and `C1.png`. Clear preserved the video and transcript and removed the derived artifacts; reset removed the run and preserved `data/settings.json`.
-- The real file is close to the configured 180s limit, which confirms the limit is reachable with the current sample; no rejection occurred.
+- The real file is 175.72s, comfortably below the configured 300s limit; no rejection occurred.
 
 ## Out of Scope
 

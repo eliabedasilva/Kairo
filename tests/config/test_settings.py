@@ -44,7 +44,7 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     assert cfg.openrouter_model == DEFAULT_OPENROUTER_MODEL
     assert cfg.render_candidate_count == DEFAULT_RENDER_CANDIDATE_COUNT == 5
     assert cfg.render_preview_size == DEFAULT_RENDER_PREVIEW_SIZE == 540
-    assert cfg.max_video_seconds == DEFAULT_MAX_VIDEO_SECONDS == 180
+    assert cfg.max_video_seconds == DEFAULT_MAX_VIDEO_SECONDS == 300
 
 
 def test_max_video_seconds_follows_env_and_file_precedence(

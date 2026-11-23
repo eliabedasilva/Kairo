@@ -45,7 +45,7 @@ def make_workspace(tmp_path: Path, monkeypatch):
     monkeypatch.setattr(
         workspace_mod,
         "load_settings",
-        lambda: Settings(max_video_seconds=180),
+        lambda: Settings(max_video_seconds=300),
     )
 
     def _make(*, probe=None, transcribe_fn=None):
@@ -96,7 +96,7 @@ def test_start_new_run_replaces_and_resets_the_previous_run(
     (ws.paths.preview_dir / "C1").mkdir(parents=True)
     (ws.paths.preview_dir / "C1" / "p1_c0.png").write_bytes(b"png")
     (ws.paths.outputs_dir / "C1.png").write_bytes(b"png")
-    ws.paths.settings.write_text('{"max_video_seconds": 180}', encoding="utf-8")
+    ws.paths.settings.write_text('{"max_video_seconds": 300}', encoding="utf-8")
 
     target = ws.start_new_run(_source(tmp_path, "second.mov", b"second"), replace=True)
 
@@ -132,7 +132,7 @@ def test_start_new_run_rejects_too_long_video_before_clearing(
     tmp_path: Path, make_workspace
 ):
     def probe(path):
-        duration = 200.0 if Path(path).name == "long.mp4" else 42.0
+        duration = 400.0 if Path(path).name == "long.mp4" else 42.0
         return VideoInfo(duration, 1080, 1920)
 
     ws = make_workspace(probe=probe)
@@ -258,7 +258,7 @@ def test_clear_chat_preserves_video_transcript_and_settings(
     ws = make_workspace()
     ws.start_new_run(_source(tmp_path))
     ws.transcribe()
-    ws.paths.settings.write_text('{"max_video_seconds": 180}', encoding="utf-8")
+    ws.paths.settings.write_text('{"max_video_seconds": 300}', encoding="utf-8")
     _write_json(ws.paths.suggestions, [{"id": "S1"}])
     _write_json(ws.paths.cuts, [{"id": "C1"}])
     _write_json(ws.paths.panels, [{"cut_id": "C1"}])
@@ -287,7 +287,7 @@ def test_reset_removes_the_run_and_preserves_settings(tmp_path: Path, make_works
     ws = make_workspace()
     ws.start_new_run(_source(tmp_path))
     ws.transcribe()
-    ws.paths.settings.write_text('{"max_video_seconds": 180}', encoding="utf-8")
+    ws.paths.settings.write_text('{"max_video_seconds": 300}', encoding="utf-8")
 
     ws.reset()
 
