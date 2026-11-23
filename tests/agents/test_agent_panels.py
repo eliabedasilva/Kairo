@@ -317,7 +317,7 @@ def test_reviewed_transcript_is_preferred_and_deleted_segments_are_handled(tmp_p
     original = _write_transcript(source, count=10)
     # Delete segment 3 in reviewed.json (like breaking-bad cut C4 where segment 3 was deleted).
     reviewed = [seg for idx, seg in enumerate(original) if idx != 3]
-    (tmp_path / "raw.reviewed.json").write_text(
+    (tmp_path / "reviewed.json").write_text(
         json.dumps(reviewed, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     _write_cuts(cuts)

@@ -86,17 +86,16 @@ def _panels_artifact_paths(
     panels_path: str | Path | None,
 ) -> tuple[Path, Path, Path]:
     default_dir = transcript_path.parent
-    stem = transcript_path.stem
-    cuts = Path(cuts_path) if cuts_path is not None else default_dir / f"{stem}.cuts.json"
+    cuts = Path(cuts_path) if cuts_path is not None else default_dir / "cuts.json"
     candidates = (
         Path(candidates_path)
         if candidates_path is not None
-        else default_dir / f"{stem}.panel_candidates.json"
+        else default_dir / "panel_candidates.json"
     )
     panels = (
         Path(panels_path)
         if panels_path is not None
-        else default_dir / f"{stem}.panels.json"
+        else default_dir / "panels.json"
     )
     return cuts, candidates, panels
 
@@ -383,8 +382,8 @@ def build_panels_tools(
     """Create the Panels Agent tools and dynamic context for one chat turn.
 
     Uses the reviewed transcript when it exists next to the original, loads the
-    finalized cuts from `*.cuts.json`, and rehydrates the panel state from
-    `*.panel_candidates.json` and `*.panels.json` so the agent can be rebuilt
+    finalized cuts from `cuts.json`, and rehydrates the panel state from
+    `panel_candidates.json` and `panels.json` so the agent can be rebuilt
     on every message.
     """
     source_path = Path(transcript_path)
@@ -627,7 +626,7 @@ def build_panels_agent(
     """Build the Phase 9 Panels Agent for a single chat turn.
 
     Stateless by design: call this again on every user message. The tools reload
-    the panel state from `*.panel_candidates.json` and `*.panels.json`, and the
+    the panel state from `panel_candidates.json` and `panels.json`, and the
     injected context reflects the current state of the run.
     """
     tools, context = build_panels_tools(

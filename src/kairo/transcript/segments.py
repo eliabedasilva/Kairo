@@ -71,9 +71,9 @@ def rehydrate_segments(original: list[dict], reviewed: list[dict]) -> dict[int, 
 
 
 def resolve_transcript_path(transcript_path: str | Path) -> Path:
-    """Prefer the reviewed transcript next to the original when it exists."""
+    """Prefer `reviewed.json` next to the original when it exists."""
     source = Path(transcript_path)
-    reviewed = source.with_name(f"{source.stem}.reviewed.json")
+    reviewed = source.with_name("reviewed.json")
     return reviewed if reviewed.is_file() else source
 
 

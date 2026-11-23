@@ -230,7 +230,7 @@ def test_reviewed_transcript_is_preferred_and_ids_stay_stable(tmp_path: Path):
     original = _write_transcript(source)
     # The reviewed transcript drops segments 2 and 3, like the Review Agent does.
     reviewed = [seg for idx, seg in enumerate(original) if idx not in (2, 3)]
-    (tmp_path / "raw.reviewed.json").write_text(
+    (tmp_path / "reviewed.json").write_text(
         json.dumps(reviewed, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 

@@ -41,16 +41,15 @@ def _artifact_paths(
     reviewed_path: str | Path | None,
 ) -> tuple[Path, Path]:
     default_dir = transcript_path.parent
-    default_stem = transcript_path.stem
     suggestions = (
         Path(suggestions_path)
         if suggestions_path is not None
-        else default_dir / f"{default_stem}.suggestions.json"
+        else default_dir / "suggestions.json"
     )
     reviewed = (
         Path(reviewed_path)
         if reviewed_path is not None
-        else default_dir / f"{default_stem}.reviewed.json"
+        else default_dir / "reviewed.json"
     )
     return suggestions, reviewed
 
@@ -399,7 +398,7 @@ def build_transcript_review_agent(
     """Build the Phase 7 Transcript Review Agent for a single chat turn.
 
     Stateless by design: call this again on every user message. The tools reload
-    the review state from `*.suggestions.json` and `*.reviewed.json`, and the
+    the review state from `suggestions.json` and `reviewed.json`, and the
     injected context reflects the current state of the run.
     """
     tools, context = build_transcript_tools(
