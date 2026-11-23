@@ -2,13 +2,17 @@
 
 ## Direction
 
-Kairo will be a local web app with its own front-end and back-end, designed for one person to use locally. The interface provides a single **chat-guided flow** for generating image cuts: the user talks with an Agno agent team about the transcript, cuts, and panels, reviews the agents' suggestions, and guides which cuts should be generated.
+Kairo is a local web app for one person, built around **one active video at a time**. The interface has three tabs:
 
-The Agno agent team powers this chat-guided flow. Before composing the team, three specialized agents will be built or reworked in dedicated phases: transcript review (`Transcript Review Agent`), cut discovery (`Find Agent`), and 6-panel selection (`Panels Agent`). Since the agents rarely have enough context to delete or rewrite transcript content safely, the first agent proposes changes and applies only those the user approves or requests in chat. The earlier `agent_find` and experimental Phase 7 implementations serve only as foundations and will be reworked and validated one agent per phase.
+- **Chat:** upload one short video, start transcription with a Transcribe button, and talk with the Agno agent team to review the transcript, confirm cuts, and build the six-panel grids.
+- **Previews:** turn a confirmed cut into deterministic candidate frames, choose one frame per panel, generate the final 1080x1620 image, and download it.
+- **Settings:** configure the LLM and transcription providers, models, language, render options, and API keys.
 
-Rendering is **not** an agent task: it is a deterministic two-stage step — first a preview that produces cropped candidate frames per panel for the user to choose from, then the final 1080x1620 image composed from those choices.
+The chat is a single conversation persisted with Agno's `JsonDb`. **Clear** deletes the conversation and the artifacts derived from it, while preserving the active video and the raw transcript. A new upload replaces the video and transcript after confirmation and resets everything derived from the previous run. Because only one run exists, artifacts use fixed names instead of names derived from the video.
 
-Phases 0–5 record the foundation already built. The following phases replace the former Streamlit demo plan. Each phase should end with a demonstrable artifact, without pre-empting details that belong in that phase's plan.
+The Agno agent team powers the chat-guided flow. Its three specialist agents (`Transcript Review Agent`, `Find Agent`, and `Panels Agent`) are already validated. Rendering is **not** an agent task: the Previews tab runs the deterministic preview and final-image stages built in Phase 11.
+
+Phases 0–11 record the completed foundation: transcription, the specialist agents, the agent team, and the preview/final render core. Phases 12–17 build the app on top of that foundation. Each phase ends with a demonstrable artifact, without pre-empting details that belong in that phase's plan.
 
 ## Phase 0 — Base Setup
 **Goal:** a fresh clone runs the tests in three commands.
@@ -91,22 +95,57 @@ Phases 0–5 record the foundation already built. The following phases replace t
 - [x] validate behavior with fake tests and a real cut from `breaking-bad`
 - **Done:** a confirmed cut in `*.panels.json` produces `*.render.json` with cropped candidate frames and a 1080x1620 image rendered from the selected frames.
 
-## Phase 12 — Chat-Guided Flow
-**Goal:** let the user talk with the agent team and guide generation.
-- [ ] provide a chat interface accessible from the main navigation
-- [ ] allow discussion of the transcript, cuts, and panels, and guidance on which cuts to generate
-- [ ] present responses and flow results to the user
-- **Done:** the user can guide a run through chat and access its resulting image cuts.
+## Phase 12 — Single-Run Core and Fixed Artifacts
+**Goal:** make the core operate on one active video, with fixed artifact paths and no HTTP dependency.
+- [ ] define the fixed `data/` layout and the run state/paths contract
+- [ ] implement save/replace video, transcribe, clear chat artifacts, and full reset in the core
+- [ ] migrate the agents, team, and render from video-name paths to fixed paths
+- [ ] validate video format/duration and enforce a single active run
+- **Done:** a core test/script saves a video, transcribes it, writes fixed artifacts, clears the chat artifacts while preserving the video and transcript, and a new upload resets everything.
 
-## Phase 13 — Overall Quality and Local Delivery
-**Goal:** make the experience complete, clear, and easy to run locally.
-- [ ] complete loading, progress, success, empty, and error states for the chat-guided flow
-- [ ] validate the main paths with automated tests and a clean local run
-- [ ] update the README with installation, local configuration, flow usage, API key storage, architecture, and limitations
-- [ ] include demonstrable examples without large video files or secrets in the repository
-- **Done:** one person can install, configure, and use the chat-guided flow locally with clear documentation.
+## Phase 13 — Run API and Persisted Chat
+**Goal:** expose the single-run lifecycle and the persisted chat over HTTP.
+- [ ] persist the single chat with Agno `JsonDb` (`data/chat.json`, fixed session)
+- [ ] add `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `POST /api/chat`, and `POST /api/clear`
+- [ ] make Clear reset the session and derived artifacts while preserving the video and transcript
+- [ ] add the single-run guard and standardized errors
+- **Done:** the API supports upload, transcription, multi-turn chat, and Clear; the conversation survives a restart; Clear preserves the video and transcript.
+
+## Phase 14 — App Shell and Settings
+**Goal:** replace the placeholder with the three-tab shell and a working Settings tab.
+- [ ] add Chat, Previews, and Settings navigation plus the global Clear action
+- [ ] implement Settings for providers, models, language, render options, masked keys, save, and connection test
+- [ ] add the settings routes (masked read, write, test)
+- [ ] cover the shell and Settings with component tests
+- **Done:** the app opens with the three tabs, settings persist, keys are never returned to the front-end, and the connection test works.
+
+## Phase 15 — Chat Tab
+**Goal:** upload, transcribe, and guide the pipeline through the single chat.
+- [ ] add upload with replace confirmation and the Transcribe button with status
+- [ ] render the persisted conversation and send messages to the team
+- [ ] show run state and artifact updates (transcript review, cuts, panels)
+- [ ] make Clear delete the chat and derived artifacts while preserving the video and transcript
+- [ ] cover the flow with component and integration tests using fakes
+- **Done:** the user uploads a video, transcribes it, discusses the transcript, cuts, and panels, and clears the chat without losing the video or transcript.
+
+## Phase 16 — Previews Tab
+**Goal:** turn a confirmed cut into preview candidates and a downloadable final image.
+- [ ] add preview, candidate, selection, final render, and download routes
+- [ ] add the cut view, 2x3 grid, per-panel candidate selection, generation, and download
+- [ ] handle incomplete panels and per-cut status
+- [ ] cover the flow with fixture-based tests
+- **Done:** a confirmed cut produces previews, the user picks one frame per panel, generates the 1080x1620 image, and downloads it.
+
+## Phase 17 — Local Delivery and Quality
+**Goal:** make the app reliable, clear, and easy to run locally.
+- [ ] complete loading, progress, success, empty, and error states across the three tabs
+- [ ] validate the main path with automated tests and a clean local run
+- [ ] update the README with installation, local configuration, chat flow, key storage, architecture, and limitations
+- [ ] include demonstrable examples without large videos or secrets in the repository
+- **Done:** one person can install, configure, and use the app locally with clear documentation.
 
 ## Outside This Roadmap
 - Multi-user cloud deployment, authentication, distributed queues, and scale requirements
+- Multiple simultaneous videos, chats, or concurrent runs
 - Direct YouTube/TikTok downloads, processing videos that are hours long, and folder batch processing
 - Advanced visual editor and additional image styles beyond the scope defined in the phases
