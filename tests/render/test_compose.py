@@ -39,7 +39,7 @@ def _cut(cut_id: str = "C1", selected: int = 0) -> dict:
                         "face_box": None,
                         "crop_box": [60, 0, 260, 200],
                         "fallback": True,
-                        "image": f"data/outputs/clip/preview/{cut_id}/p{index + 1}_c0.png",
+                        "image": f"data/outputs/preview/{cut_id}/p{index + 1}_c0.png",
                     }
                 ],
             }
@@ -71,7 +71,7 @@ def workspace(tmp_path: Path, monkeypatch) -> dict[str, Path]:
     video = tmp_path / "data" / "videos" / "clip.mp4"
     video.parent.mkdir(parents=True, exist_ok=True)
     video.write_bytes(b"fake")
-    render = tmp_path / "data" / "transcripts" / "clip.render.json"
+    render = tmp_path / "data" / "outputs" / "render.json"
     render.parent.mkdir(parents=True, exist_ok=True)
     return {"root": tmp_path, "video": video, "render": render}
 
@@ -89,7 +89,7 @@ def test_render_cut_composes_grid_with_ordered_verbatim_captions(workspace, monk
 
     target = render_cut(workspace["video"], workspace["render"], "C1")
 
-    assert target == workspace["root"] / "data" / "outputs" / "clip" / "C1.png"
+    assert target == workspace["root"] / "data" / "outputs" / "C1.png"
     assert target.is_file()
     assert Image.open(target).size == (1080, 1620)
 
@@ -100,7 +100,7 @@ def test_render_cut_composes_grid_with_ordered_verbatim_captions(workspace, monk
     assert all(frame.size == (200, 200) for frame in frames)
 
     artifact = load_render_file(workspace["render"])
-    assert artifact[0]["output"] == "data/outputs/clip/C1.png"
+    assert artifact[0]["output"] == "data/outputs/C1.png"
 
 
 def test_render_cut_uses_the_detector_for_the_crop(workspace, monkeypatch):
@@ -130,8 +130,8 @@ def test_render_all_renders_every_cut(workspace):
     assert [path.name for path in targets] == ["C1.png", "C2.png"]
     artifact = load_render_file(workspace["render"])
     assert [cut["output"] for cut in artifact] == [
-        "data/outputs/clip/C1.png",
-        "data/outputs/clip/C2.png",
+        "data/outputs/C1.png",
+        "data/outputs/C2.png",
     ]
 
 
@@ -142,7 +142,7 @@ def test_render_is_idempotent(workspace):
     second = render_cut(workspace["video"], workspace["render"], "C1")
 
     assert first == second
-    assert len(list((workspace["root"] / "data" / "outputs" / "clip").glob("*.png"))) == 1
+    assert len(list((workspace["root"] / "data" / "outputs").glob("*.png"))) == 1
     assert len(load_render_file(workspace["render"])) == 1
 
 
@@ -169,7 +169,7 @@ def test_render_cut_rejects_invalid_state(workspace):
         render_cut(workspace["video"], workspace["render"], "C1")
 
     with pytest.raises(ValueError, match="render file has no cuts"):
-        empty = workspace["root"] / "data" / "transcripts" / "empty.render.json"
+        empty = workspace["root"] / "data" / "outputs" / "empty.render.json"
         _write_render(empty, [])
         render_all(workspace["video"], empty)
 
@@ -179,10 +179,8 @@ def test_render_cut_requires_an_existing_render_file(workspace):
         render_cut(workspace["video"], workspace["root"] / "missing.render.json", "C1")
 
 
-def test_render_output_path_defaults_to_render_name(workspace):
-    assert render_output_path(workspace["render"], "C1") == (
-        workspace["root"] / "data" / "outputs" / "clip" / "C1.png"
-    )
+def test_render_output_path_defaults_to_outputs_dir(workspace):
+    assert render_output_path("C1") == workspace["root"] / "data" / "outputs" / "C1.png"
 
 
 def test_preview_then_render_end_to_end(workspace, monkeypatch):
@@ -209,9 +207,10 @@ def test_preview_then_render_end_to_end(workspace, monkeypatch):
             ],
         }
     ]
-    panels_path = workspace["render"].with_name("clip.panels.json")
+    panels_path = workspace["root"] / "data" / "transcripts" / "panels.json"
+    panels_path.parent.mkdir(parents=True, exist_ok=True)
     panels_path.write_text(json.dumps(panels, ensure_ascii=False), encoding="utf-8")
-    transcript = workspace["render"].with_name("clip.json")
+    transcript = workspace["root"] / "data" / "transcripts" / "transcript.json"
     transcript.write_text("[]", encoding="utf-8")
     monkeypatch.setattr(
         preview_mod,
@@ -233,4 +232,4 @@ def test_preview_then_render_end_to_end(workspace, monkeypatch):
     assert Image.open(targets[0]).size == (1080, 1620)
     artifact = load_render_file(workspace["render"])
     assert artifact[0]["panels"][0]["selected"] in (0, 1)
-    assert artifact[0]["output"] == "data/outputs/clip/C1.png"
+    assert artifact[0]["output"] == "data/outputs/C1.png"

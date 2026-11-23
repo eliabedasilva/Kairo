@@ -84,12 +84,12 @@ def test_build_kairo_team_wires_stateful_session_dynamic_members_and_artifacts(
     ]
 
     # All JSON artifacts are initialized on turn 1 without touching the original transcript.
-    assert (tmp_path / "clip.suggestions.json").is_file()
-    assert (tmp_path / "clip.reviewed.json").is_file()
-    assert (tmp_path / "clip.candidates.json").is_file()
-    assert (tmp_path / "clip.cuts.json").is_file()
-    assert (tmp_path / "clip.panel_candidates.json").is_file()
-    assert (tmp_path / "clip.panels.json").is_file()
+    assert (tmp_path / "suggestions.json").is_file()
+    assert (tmp_path / "reviewed.json").is_file()
+    assert (tmp_path / "candidates.json").is_file()
+    assert (tmp_path / "cuts.json").is_file()
+    assert (tmp_path / "panel_candidates.json").is_file()
+    assert (tmp_path / "panels.json").is_file()
     assert json.loads(source.read_text(encoding="utf-8")) == original
 
 

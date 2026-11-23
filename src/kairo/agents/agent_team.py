@@ -53,36 +53,35 @@ def _resolve_team_paths(
 ) -> dict[str, Path]:
     source = Path(transcript_path)
     default_dir = source.parent
-    stem = source.stem
     return {
         "transcript": source,
         "suggestions": (
             Path(suggestions_path)
             if suggestions_path is not None
-            else default_dir / f"{stem}.suggestions.json"
+            else default_dir / "suggestions.json"
         ),
         "reviewed": (
             Path(reviewed_path)
             if reviewed_path is not None
-            else default_dir / f"{stem}.reviewed.json"
+            else default_dir / "reviewed.json"
         ),
         "candidates": (
             Path(candidates_path)
             if candidates_path is not None
-            else default_dir / f"{stem}.candidates.json"
+            else default_dir / "candidates.json"
         ),
         "cuts": (
-            Path(cuts_path) if cuts_path is not None else default_dir / f"{stem}.cuts.json"
+            Path(cuts_path) if cuts_path is not None else default_dir / "cuts.json"
         ),
         "panel_candidates": (
             Path(panel_candidates_path)
             if panel_candidates_path is not None
-            else default_dir / f"{stem}.panel_candidates.json"
+            else default_dir / "panel_candidates.json"
         ),
         "panels": (
             Path(panels_path)
             if panels_path is not None
-            else default_dir / f"{stem}.panels.json"
+            else default_dir / "panels.json"
         ),
     }
 
@@ -412,8 +411,8 @@ def _main() -> None:
     )
     parser.add_argument(
         "--transcript",
-        default="data/transcripts/breaking-bad.json",
-        help="Path to the source transcript JSON (default: data/transcripts/breaking-bad.json).",
+        default="data/transcripts/transcript.json",
+        help="Path to the source transcript JSON (default: data/transcripts/transcript.json).",
     )
     parser.add_argument(
         "--in-place",

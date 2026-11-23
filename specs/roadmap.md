@@ -97,10 +97,10 @@ Phases 0–11 record the completed foundation: transcription, the specialist age
 
 ## Phase 12 — Single-Run Core and Fixed Artifacts
 **Goal:** make the core operate on one active video, with fixed artifact paths and no HTTP dependency.
-- [ ] define the fixed `data/` layout and the run state/paths contract
-- [ ] implement save/replace video, transcribe, clear chat artifacts, and full reset in the core
-- [ ] migrate the agents, team, and render from video-name paths to fixed paths
-- [ ] validate video format/duration and enforce a single active run
+- [x] define the fixed `data/` layout and the run state/paths contract
+- [x] implement save/replace video, transcribe, clear chat artifacts, and full reset in the core
+- [x] migrate the agents, team, and render from video-name paths to fixed paths
+- [x] validate video format/duration and enforce a single active run
 - **Done:** a core test/script saves a video, transcribes it, writes fixed artifacts, clears the chat artifacts while preserving the video and transcript, and a new upload resets everything.
 
 ## Phase 13 — Run API and Persisted Chat

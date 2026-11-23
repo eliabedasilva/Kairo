@@ -76,13 +76,12 @@ def _find_artifact_paths(
     cuts_path: str | Path | None,
 ) -> tuple[Path, Path]:
     default_dir = transcript_path.parent
-    stem = transcript_path.stem
     candidates = (
         Path(candidates_path)
         if candidates_path is not None
-        else default_dir / f"{stem}.candidates.json"
+        else default_dir / "candidates.json"
     )
-    cuts = Path(cuts_path) if cuts_path is not None else default_dir / f"{stem}.cuts.json"
+    cuts = Path(cuts_path) if cuts_path is not None else default_dir / "cuts.json"
     return candidates, cuts
 
 
@@ -459,7 +458,7 @@ def build_find_agent(
     """Build the Phase 8 Find Agent for a single chat turn.
 
     Stateless by design: call this again on every user message. The tools reload
-    the candidate state from `*.candidates.json` and `*.cuts.json`, and the
+    the candidate state from `candidates.json` and `cuts.json`, and the
     injected context reflects the current state of the run.
     """
     tools, context = build_find_tools(
