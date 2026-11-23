@@ -1,8 +1,10 @@
 """Local FastAPI shell for the Kairo web app."""
 
 import json
+import threading
 import time
 import webbrowser
+from collections.abc import Callable
 from pathlib import Path
 from threading import Thread
 from urllib.error import URLError
@@ -13,18 +15,45 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from kairo.api.routes import health_router
+from kairo.agents.chat_store import ChatStore
+from kairo.api.errors import install_error_handlers
+from kairo.api.routes import chat_router, health_router, run_router
+from kairo.api.routes.chat import run_chat_turn
+from kairo.run.paths import RunPaths
+from kairo.run.workspace import RunWorkspace
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 HOST = "127.0.0.1"
 PORT = 8000
 
+TurnRunner = Callable[[str, RunPaths, ChatStore], dict]
 
-def create_app() -> FastAPI:
+
+def create_app(
+    *,
+    paths: RunPaths | None = None,
+    workspace: RunWorkspace | None = None,
+    chat_store: ChatStore | None = None,
+    run_turn: TurnRunner | None = None,
+) -> FastAPI:
     """Build the ASGI app: JSON routes first, then the built front-end."""
+    active_paths = workspace.paths if workspace is not None else (paths or RunPaths())
+    active_workspace = workspace or RunWorkspace(active_paths)
+    active_chat = chat_store or ChatStore(active_paths.chat)
+
     application = FastAPI(title="Kairo")
+    application.state.paths = active_paths
+    application.state.workspace = active_workspace
+    application.state.chat_store = active_chat
+    application.state.run_turn = run_turn or run_chat_turn
+    application.state.run_lock = threading.Lock()
+
+    install_error_handlers(application)
     application.include_router(health_router)
+    application.include_router(run_router)
+    application.include_router(chat_router)
+
     if FRONTEND_DIST.is_dir():
         application.mount(
             "/", StaticFiles(directory=FRONTEND_DIST, html=True), name="frontend"

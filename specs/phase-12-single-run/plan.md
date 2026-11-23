@@ -24,7 +24,7 @@ Make the core operate on **one active video** with **fixed artifact paths** and 
   4. A new upload replaces the video and transcript after confirmation and resets everything derived from the previous run.
   5. The back-end enforces a single run and refuses concurrent upload or generation.
   6. Rendering stays deterministic and outside the agent chat.
-  7. Chat persistence is Phase 13 (Agno `JsonDb` at `data/chat.json`).
+  7. Chat persistence is Phase 13 (Agno `JsonDb` at `data/chat/`).
 
 ## Approved Decisions
 
@@ -42,10 +42,10 @@ Make the core operate on **one active video** with **fixed artifact paths** and 
    data/outputs/render.json
    data/outputs/preview/<cut_id>/p<n>_c<i>.png
    data/outputs/<cut_id>.png
-   data/chat.json
+   data/chat/
    data/settings.json
    ```
-3. **Clear semantics.** Clear removes `data/chat.json` (when it exists), every chat-derived JSON artifact (`suggestions`, `reviewed`, `candidates`, `cuts`, `panel_candidates`, `panels`), `render.json`, preview images, and final PNGs. It preserves `transcript.json`, the active video, `data/settings.json`, and the YuNet model cache.
+3. **Clear semantics.** The core Clear removes every chat-derived JSON artifact (`suggestions`, `reviewed`, `candidates`, `cuts`, `panel_candidates`, `panels`), `render.json`, preview images, and final PNGs. It preserves `transcript.json`, the active video, `data/settings.json`, and the YuNet model cache. Phase 13 owns clearing the persisted chat session through `ChatStore`.
 4. **New upload semantics.** After the user confirms, the new upload deletes the active video, the transcript, the chat, and every derived artifact before committing the new video. Settings and the model cache are preserved.
 5. **No HTTP or UI in this phase.** FastAPI routes, chat persistence, Settings, and React tabs belong to Phases 13–16.
 6. **Render behavior is unchanged.** This phase only changes path resolution and lifecycle, not the preview/final algorithms or the 1080x1620 output.
@@ -151,7 +151,7 @@ Add `src/kairo/run/state.py` with `load_run_state(paths) -> dict` returning a JS
     "previews": 30,
     "outputs": ["data/outputs/C1.png"]
   },
-  "chat": {"path": "data/chat.json", "exists": true}
+  "chat": {"path": "data/chat", "exists": true}
 }
 ```
 
@@ -244,4 +244,4 @@ Confirmed by the owner on 2026-11-23.
 - A process-level lock only protects one process; Phase 13 must reuse a single `RunWorkspace` (or the shared per-root lock) across requests.
 - Deleting the outputs directory while a preview render is running must be prevented by the same lock.
 - OpenCV duration probing can be unreliable for some containers; the unknown-duration fallback avoids false rejections.
-- Phase 13 may prefer `delete_session` over deleting `data/chat.json` directly; `clear_chat` must leave that path easy to replace.
+- Phase 13 uses `delete_session` on the `data/chat/` store; the core no longer deletes the chat store, so `clear_chat` is responsible only for derived artifacts.

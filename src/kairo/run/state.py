@@ -153,6 +153,6 @@ def load_run_state(paths: RunPaths) -> dict:
         },
         "chat": {
             "path": paths.relative(paths.chat),
-            "exists": paths.chat.is_file(),
+            "exists": paths.chat.is_dir(),
         },
     }

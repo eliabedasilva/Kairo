@@ -116,7 +116,7 @@ class RunWorkspace:
             return self._transcribe_locked(force=force)
 
     def clear_chat(self) -> list[Path]:
-        """Delete the chat and its derived artifacts, preserving video/transcript."""
+        """Delete the artifacts derived from the chat, preserving video/transcript."""
         with self._mutation():
             return self._clear_chat_locked()
 
@@ -201,7 +201,6 @@ class RunWorkspace:
             self.paths.panel_candidates,
             self.paths.panels,
             self.paths.render,
-            self.paths.chat,
             self.paths.preview_dir,
         ):
             self._remove(path, removed)

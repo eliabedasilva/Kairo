@@ -1,0 +1,76 @@
+from pathlib import Path
+
+from agno.run.base import RunStatus
+from agno.run.team import TeamRunInput, TeamRunOutput
+from agno.session.team import TeamSession
+
+from kairo.agents.chat_store import ChatStore
+from kairo.agents.prompts import KAIRO_TEAM_NAME
+
+
+def _seed(
+    store: ChatStore,
+    *,
+    run_id: str = "r1",
+    user: str = "hello",
+    assistant: str = "hi there",
+    created_at: int = 100,
+) -> None:
+    run = TeamRunOutput(
+        run_id=run_id,
+        session_id=store.session_id,
+        team_id=KAIRO_TEAM_NAME,
+        input=TeamRunInput(input_content=user),
+        content=assistant,
+        created_at=created_at,
+        status=RunStatus.completed,
+    )
+    session = TeamSession(
+        session_id=store.session_id,
+        team_id=KAIRO_TEAM_NAME,
+        runs=[run],
+    )
+    store.db.upsert_session(session)
+    store.db.upsert_run(run, session_id=store.session_id, run_index=0)
+
+
+def test_empty_store_has_no_history(tmp_path: Path):
+    store = ChatStore(tmp_path / "chat")
+
+    assert store.history() == []
+    assert store.exists() is False
+
+
+def test_history_is_normalized_from_persisted_runs(tmp_path: Path):
+    store = ChatStore(tmp_path / "chat")
+    _seed(store)
+
+    assert store.history() == [
+        {"role": "user", "content": "hello", "created_at": 100},
+        {"role": "assistant", "content": "hi there", "created_at": 100},
+    ]
+    assert store.exists() is True
+
+
+def test_history_survives_a_new_store_instance(tmp_path: Path):
+    path = tmp_path / "chat"
+    _seed(ChatStore(path))
+
+    restarted = ChatStore(path)
+
+    assert [message["content"] for message in restarted.history()] == [
+        "hello",
+        "hi there",
+    ]
+
+
+def test_clear_removes_only_the_session(tmp_path: Path):
+    path = tmp_path / "chat"
+    store = ChatStore(path)
+    _seed(store)
+
+    assert store.clear() is True
+    assert store.history() == []
+    assert store.exists() is False
+    assert ChatStore(path).history() == []
+    assert store.clear() is False

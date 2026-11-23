@@ -11,11 +11,14 @@ src/kairo/
   __init__.py
   api/                # FastAPI back-end (thin adapter over the core)
     __init__.py       #   re-exports `main` for the `kairo-web` entry point
-    app.py            #   ASGI app, static mount, `kairo-web` launcher
+    app.py            #   ASGI app factory, app state, static mount, launcher
+    deps.py           #   non-blocking API mutation lock
+    errors.py         #   stable JSON error contract + Phase 12 exception mapping
+    schemas.py        #   Pydantic request/response models
     routes/           #   one module per route group
       health.py
-      run.py          #   (Phase 13) state, video, transcribe, clear
-      chat.py         #   (Phase 13) single persisted conversation
+      run.py          #   state, video, transcribe, clear
+      chat.py         #   persisted history, chat turn, default team runner
       settings.py     #   (Phase 14) masked settings and connection test
       render.py       #   (Phase 16) preview, selection, final image, download
   agents/             # Agno agents, prompts, and the composed team
@@ -23,13 +26,14 @@ src/kairo/
     agent_find.py
     agent_panels.py
     agent_team.py
+    chat_store.py     #   Agno JsonDb store for the single chat session
     prompts.py
   run/                # (Phase 12) single-run state, fixed paths, lifecycle
     __init__.py
     paths.py          #   RunPaths and the fixed data layout
     state.py          #   RunState snapshot + OpenCV video probe
-    workspace.py      #   start/replace, transcribe, clear, reset, single-run lock
-    errors.py         #   lifecycle exceptions for the Phase 13 API mapping
+    workspace.py      #   start/replace, transcribe, clear artifacts, reset, lock
+    errors.py         #   lifecycle exceptions for the API mapping
   transcript/         # audio -> timestamped segments
     transcribe.py
     segments.py       #   shared segment utilities used by the agents
@@ -90,13 +94,13 @@ data/transcripts/panels.json
 data/outputs/render.json
 data/outputs/preview/<cut_id>/p<n>_c<i>.png
 data/outputs/<cut_id>.png
-data/chat.json
+data/chat/
 data/settings.json
 ```
 
 Clear semantics:
-- **Clear** deletes the persisted chat session from `data/chat.json` and every artifact derived from the chat (`suggestions`, `reviewed`, `candidates`, `cuts`, `panels`, `render`, and `outputs`), while preserving the active video and `transcript.json`.
-- A **new upload**, after confirmation, deletes the video, the transcript, the chat, and all derived artifacts before saving the new video.
+- **Clear (API):** deletes the persisted chat session from `data/chat/` with Agno's `delete_session` and then calls `RunWorkspace.clear_chat()` for the derived artifacts (`suggestions`, `reviewed`, `candidates`, `cuts`, `panels`, `render`, and `outputs`), while preserving the active video and `transcript.json`. The core workspace does not delete the chat store itself.
+- A **new upload**, after confirmation, replaces the video and transcript, clears the derived artifacts, and clears the chat session after the upload succeeds.
 - `data/settings.json` and the YuNet model cache are never cleared.
 - The video keeps its original extension; only one `current.*` file exists at a time.
 - Uploads are validated against `.mp4`, `.mov`, `.mkv`, `.avi`, and `.webm`, and against `max_video_seconds` (default 300, `KAIRO_MAX_VIDEO_SECONDS`). The limit is configurable through the same settings precedence as the render options.
@@ -110,10 +114,11 @@ Clear semantics:
 
 - **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js. The shell has three tabs: Chat, Previews, and Settings, plus a global Clear action. Tab state lives in React; no router or state library is planned for the local MVP.
 - **Back-end:** FastAPI in the thin adapter `src/kairo/api/app.py`, reusing the existing Python core; Uvicorn serves the ASGI app. Route groups cover health, run, chat, settings, and render.
+- **API contract:** synchronous JSON routes with a stable `{"error": {"code", "message"}}` body. `python-multipart` handles video uploads. The Phase 13 routes are `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`.
 - **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
 - **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). The Settings tab edits the same values. Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs. Render settings (`render_candidate_count`, `render_preview_size`) and `max_video_seconds` follow the same precedence.
-- **Single run and chat persistence:** one active video and one chat. The chat uses Agno's native `JsonDb` at `data/chat.json` with a fixed session; Clear deletes that session and the derived artifacts. `JsonDb` ships with Agno 3.1.12 and needs no additional dependency.
+- **Single run and chat persistence:** one active video and one chat. `ChatStore` wraps Agno's native `JsonDb` at `data/chat/` with the fixed session `kairo`. The team is rebuilt per chat request with that db/session. Clear calls `delete_session` and then clears the derived artifacts; the core workspace does not delete the chat store. `JsonDb` ships with Agno 3.1.12 and needs no additional dependency.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
 ## Agent Frameworks and Providers
@@ -123,7 +128,7 @@ Clear semantics:
 - Providers: OpenRouter (`baidu/ernie-5.5-flash-preview:free`, default LLM provider), Groq (`openai/gpt-oss-120b`), and Ollama (`gpt-oss:120b-cloud`). Active providers, model ids, default language (`en`), and credentials are configured through `src/kairo/config/settings.py` (`data/settings.json` with `.env` fallback).
 - Phases 7–9 define the individual agent contracts and quality criteria (transcript review in Phase 7, find in Phase 8, and panels in Phase 9); Phase 10 defines the team coordination, roles, tools, and shared context.
 - The Phase 7 Transcript Review Agent proposes corrections as suggestions and applies only the changes the user approves or requests in chat, through a single apply tool. The original transcript is never modified. The agent is stateless: it is rebuilt on every chat message from the fixed `suggestions.json` / `reviewed.json` artifacts (no Agno session/database of its own), with the current review state injected as context. The Phase 8 Find Agent and the Phase 9 Panels Agent follow the same stateless propose/decide/finalize pattern (proposing cuts and 6-panel grids instead of rewriting text).
-- The Phase 10 `Kairo Team` (`src/kairo/agents/agent_team.py`) pairs a stateful session coordinator (currently `InMemoryDb`; Phase 13 moves the single session to Agno `JsonDb` at `data/chat.json`, keeping `add_history_to_context=True` and `add_team_history_to_members=True` for conversational continuity) with an uncached callable `members` factory (`cache_callables=False`) that rebuilds the three specialist agents and refreshes `PIPELINE STATE` from the fixed JSON artifacts on every turn. It powers the Chat tab (Phase 15). Clear deletes the persisted session and the derived artifacts.
+- The Phase 10 `Kairo Team` (`src/kairo/agents/agent_team.py`) pairs a stateful session coordinator (Agno `JsonDb` at `data/chat/`, keeping `add_history_to_context=True` and `add_team_history_to_members=True` for conversational continuity) with an uncached callable `members` factory (`cache_callables=False`) that rebuilds the three specialist agents and refreshes `PIPELINE STATE` from the fixed JSON artifacts on every turn. It powers the Chat tab (Phase 15). Clear deletes the persisted session and the derived artifacts.
 - The legacy LangChain prototype was removed and is not a dependency or reference for the reworked agents.
 
 ## Quality
@@ -132,17 +137,17 @@ Clear semantics:
 - `ruff` for Python linting.
 - Vitest + React Testing Library with jsdom for front-end component/interaction tests; consider browser end-to-end tests when the user flow is implemented.
 - `httpx` as a development dependency for testing FastAPI endpoints.
-- The main path (upload → transcribe → chat → preview → final) is covered with fakes/doubles in Phase 17.
+- The main path (upload → transcribe → chat → preview → final) is covered with fakes/doubles in Phase 13 (API) and Phase 17 (end-to-end).
 
 ## Local Runtime
 
 - The built front-end is served by the local FastAPI back-end; one documented command launches the app and opens the browser.
-- The app's local data lives in `data/` (`videos/`, `transcripts/`, `outputs/`, `chat.json`, and `settings.json`); `data/` is git-ignored except for documented examples.
+- The app's local data lives in `data/` (`videos/`, `transcripts/`, `outputs/`, `chat/`, and `settings.json`); `data/` is git-ignored except for documented examples.
 - No Docker, cloud hosting, database server, or distributed queue is planned for the local MVP.
 
 ## Deferred to Phase Plans
 
-- Chat transport (plain request/response or streaming) in Phases 13 and 15.
+- Chat transport is synchronous request/response in Phase 13; SSE/streaming remains a later option.
 - Previews layout and candidate-selection interaction in Phase 16.
 - Settings field layout and validation in Phase 14.
 - Loading, progress, and error-state details across the three tabs, completed in Phase 17.

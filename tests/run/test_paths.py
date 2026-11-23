@@ -22,7 +22,7 @@ def test_fixed_paths_live_under_data(tmp_path: Path):
     assert paths.panels == paths.transcripts_dir / "panels.json"
     assert paths.render == paths.outputs_dir / "render.json"
     assert paths.preview_dir == paths.outputs_dir / "preview"
-    assert paths.chat == paths.data_dir / "chat.json"
+    assert paths.chat == paths.data_dir / "chat"
     assert paths.settings == paths.data_dir / "settings.json"
     assert paths.output_for("C1") == paths.outputs_dir / "C1.png"
 
