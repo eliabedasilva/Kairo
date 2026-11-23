@@ -1,9 +1,54 @@
-:root {
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --sidebar-width: 220px;
+  --bg: #111827;
+  --surface: #0b1220;
+  --surface-hover: #1f2937;
+  --border: #1f2937;
+  --border-strong: #374151;
+  --field-bg: #0b1220;
+  --text: #f9fafb;
+  --subtle: #cbd5e1;
+  --muted: #94a3b8;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #f9fafb;
+  --focus: #60a5fa;
+  --success-bg: #052e1f;
+  --success-border: #065f46;
+  --success-text: #a7f3d0;
+  --error-bg: #3f0a14;
+  --error-border: #9f1239;
+  --error-text: #fecdd3;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
-  color: #f9fafb;
-  background: #111827;
+  color: var(--text);
+  background: var(--bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f8fafc;
+  --surface: #ffffff;
+  --surface-hover: #f1f5f9;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --field-bg: #ffffff;
+  --text: #0f172a;
+  --subtle: #334155;
+  --muted: #64748b;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-text: #ffffff;
+  --focus: #2563eb;
+  --success-bg: #ecfdf5;
+  --success-border: #a7f3d0;
+  --success-text: #065f46;
+  --error-bg: #fff1f2;
+  --error-border: #fecdd3;
+  --error-text: #9f1239;
 }
 
 * {
@@ -14,22 +59,213 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
+  color: var(--text);
+  background: var(--bg);
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .app-shell {
-  display: grid;
   min-height: 100vh;
-  place-content: center;
-  justify-items: center;
-  gap: 1rem;
 }
 
-.app-shell h1 {
+.sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  width: var(--sidebar-width);
+  padding: 1.25rem 1rem;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  transform: translateX(0);
+  transition: transform 200ms ease, visibility 200ms ease;
+}
+
+.app-shell[data-collapsed="true"] .sidebar {
+  transform: translateX(-100%);
+  visibility: hidden;
+}
+
+.floating-toggle {
+  position: fixed;
+  top: 0.9rem;
+  left: 0.9rem;
+  z-index: 20;
+  width: 2.5rem;
+  height: 2.5rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.18);
+}
+
+.floating-toggle:hover {
+  background: var(--surface-hover);
+}
+
+.sidebar-top {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.brand-name {
   margin: 0;
-  font-size: 2.5rem;
+  font-size: 1.35rem;
+  letter-spacing: 0.02em;
+}
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 0.5rem;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.icon-button:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.tab-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.tab-button {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--subtle);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tab-button:hover {
+  background: var(--surface-hover);
+}
+
+.tab-button[aria-pressed="true"] {
+  border-color: var(--muted);
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sidebar-footer {
+  display: grid;
+  gap: 0.4rem;
+  margin-top: auto;
+}
+
+.sidebar-action {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.6rem;
+  background: transparent;
+  color: var(--subtle);
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sidebar-action:hover:not(:disabled) {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.sidebar-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.clear-hint {
+  padding-inline: 0.25rem;
+  font-size: 0.72rem;
+  line-height: 1.3;
+  color: var(--muted);
+}
+
+.app-main {
+  max-width: 1100px;
+  margin-left: var(--sidebar-width);
+  padding: clamp(1.25rem, 4vw, 2.5rem) clamp(1rem, 4vw, 2.5rem) 4rem;
+  transition: margin-left 180ms ease;
+}
+
+.app-shell[data-collapsed="true"] .app-main {
+  margin-left: 0;
+  padding-top: clamp(4.25rem, 8vw, 5rem);
+}
+
+.tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.tab-heading h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.75rem;
+}
+
+.muted {
+  margin: 0;
+  color: var(--muted);
+}
+
+.empty-state {
+  padding: 2.5rem 1.5rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 0.75rem;
+  color: var(--subtle);
+  text-align: center;
 }
 
 .status-indicator {
+  flex: 0 0 auto;
   width: 0.75rem;
   height: 0.75rem;
   border-radius: 50%;
@@ -42,4 +278,201 @@ body {
 
 .status-indicator--unavailable {
   background: #fb7185;
+}
+
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  max-width: 760px;
+}
+
+.settings-form fieldset {
+  display: grid;
+  gap: 1rem;
+  margin: 0;
+  padding: 1.25rem;
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.settings-form legend {
+  padding: 0 0.5rem;
+  font-weight: 600;
+}
+
+.field {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.field label {
+  font-size: 0.9rem;
+  color: var(--subtle);
+}
+
+.field input,
+.field select {
+  width: 100%;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.5rem;
+  background: var(--field-bg);
+  color: var(--text);
+}
+
+.field input::placeholder {
+  color: var(--muted);
+}
+
+.field input[aria-invalid="true"] {
+  border-color: #fb7185;
+}
+
+.field-hint,
+.field-error {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.field-hint {
+  color: var(--muted);
+}
+
+.field-error {
+  color: #e11d48;
+}
+
+[data-theme="dark"] .field-error {
+  color: #fda4af;
+}
+
+.banner {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+  border: 1px solid transparent;
+}
+
+.banner--success {
+  background: var(--success-bg);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.banner--error {
+  background: var(--error-bg);
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+
+.check-results {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-results li {
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+}
+
+.check-ok {
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.check-failed {
+  border-color: var(--error-border);
+  color: var(--error-text);
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.form-actions button,
+.tab-panel button {
+  padding: 0.6rem 1.1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.form-actions button:hover:not(:disabled),
+.tab-panel button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.form-actions button:disabled,
+.tab-panel button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.form-actions .secondary {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.form-actions .secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.link-button {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--accent-hover);
+}
+
+@media (max-width: 720px) {
+  .sidebar {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    transform: none;
+  }
+
+  .app-shell[data-collapsed="true"] .sidebar {
+    display: none;
+  }
+
+  .app-main {
+    margin-left: 0;
+  }
+
+  .tab-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .tab-button {
+    width: auto;
+  }
+
+  .sidebar-footer {
+    margin-top: 0;
+  }
 }
