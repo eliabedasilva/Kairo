@@ -112,3 +112,68 @@ def test_upload_clears_the_persisted_chat(api: ApiHarness):
 
     assert api.chat.messages == []
     assert api.chat.cleared == 1
+
+
+def test_start_chat_requires_a_transcript(api: ApiHarness):
+    response = api.client.post("/api/chat/start")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "missing_transcript"
+
+
+def test_start_chat_marks_started_and_clears_derived_artifacts(api: ApiHarness):
+    upload(api)
+    api.client.post("/api/transcribe")
+    api.chat.messages = [{"role": "user", "content": "old", "created_at": 1}]
+    api.paths.suggestions.write_text("[]", encoding="utf-8")
+    api.paths.cuts.write_text("[]", encoding="utf-8")
+    cleared = api.chat.cleared
+
+    response = api.client.post("/api/chat/start")
+
+    assert response.status_code == 200
+    assert response.json()["state"]["chat"]["started"] is True
+    assert api.paths.chat_started.is_file()
+    assert api.paths.current_video is not None
+    assert api.paths.transcript.is_file()
+    assert not api.paths.suggestions.exists()
+    assert not api.paths.cuts.exists()
+    assert api.chat.messages == []
+    assert api.chat.cleared == cleared + 1
+
+
+def test_clear_removes_the_started_marker(api: ApiHarness):
+    upload(api)
+    api.client.post("/api/transcribe")
+    api.client.post("/api/chat/start")
+
+    response = api.client.post("/api/clear")
+
+    assert response.status_code == 200
+    assert response.json()["state"]["chat"]["started"] is False
+    assert not api.paths.chat_started.exists()
+    assert api.paths.transcript.is_file()
+
+
+def test_force_transcribe_removes_the_started_marker(api: ApiHarness):
+    upload(api)
+    api.client.post("/api/transcribe")
+    api.client.post("/api/chat/start")
+
+    response = api.client.post("/api/transcribe", params={"force": "true"})
+
+    assert response.status_code == 200
+    assert response.json()["state"]["chat"]["started"] is False
+    assert not api.paths.chat_started.exists()
+
+
+def test_replacing_the_video_removes_the_started_marker(api: ApiHarness):
+    upload(api)
+    api.client.post("/api/transcribe")
+    api.client.post("/api/chat/start")
+
+    replaced = upload(api, name="second.mp4", content=b"second", replace=True)
+
+    assert replaced.status_code == 200
+    assert replaced.json()["state"]["chat"]["started"] is False
+    assert not api.paths.chat_started.exists()

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from agno.run.agent import RunInput, RunOutput
 from agno.run.base import RunStatus
 from agno.run.team import TeamRunInput, TeamRunOutput
 from agno.session.team import TeamSession
@@ -74,3 +75,54 @@ def test_clear_removes_only_the_session(tmp_path: Path):
     assert store.exists() is False
     assert ChatStore(path).history() == []
     assert store.clear() is False
+
+
+def test_history_ignores_member_runs_and_keeps_chronological_order(tmp_path: Path):
+    store = ChatStore(tmp_path / "chat")
+
+    def team_run(run_id: str, user: str, reply: str, created_at: int) -> TeamRunOutput:
+        return TeamRunOutput(
+            run_id=run_id,
+            session_id=store.session_id,
+            team_id=KAIRO_TEAM_NAME,
+            input=TeamRunInput(input_content=user),
+            content=reply,
+            created_at=created_at,
+            status=RunStatus.completed,
+        )
+
+    def member_run(run_id: str, user: str, reply: str, created_at: int) -> RunOutput:
+        return RunOutput(
+            run_id=run_id,
+            session_id=store.session_id,
+            agent_id="transcript-review-agent",
+            input=RunInput(input_content=user),
+            content=reply,
+            created_at=created_at,
+            status=RunStatus.completed,
+        )
+
+    first = team_run("t1", "first", "reply one", 100)
+    second = team_run("t2", "second", "reply two", 200)
+    first_member = member_run("m1", "first", "reply one", 105)
+    second_member = member_run("m2", "second", "reply two", 205)
+    runs = [second_member, second, first_member, first]
+
+    session = TeamSession(
+        session_id=store.session_id,
+        team_id=KAIRO_TEAM_NAME,
+        runs=runs,
+    )
+    store.db.upsert_session(session)
+    for index, run in enumerate(runs):
+        store.db.upsert_run(run, session_id=store.session_id, run_index=index)
+
+    history = store.history()
+
+    assert [message["content"] for message in history] == [
+        "first",
+        "reply one",
+        "second",
+        "reply two",
+    ]
+    assert [message["created_at"] for message in history] == [100, 100, 200, 200]

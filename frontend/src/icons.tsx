@@ -82,3 +82,30 @@ export function MenuIcon() {
     </Icon>
   );
 }
+
+export function UploadIcon() {
+  return (
+    <Icon>
+      <path d="M12 3v12" />
+      <path d="M7 10l5 5 5-5" />
+      <path d="M5 21h14" />
+    </Icon>
+  );
+}
+
+export function ArrowUpIcon() {
+  return (
+    <Icon>
+      <path d="M12 19V5" />
+      <path d="M6 11l6-6 6 6" />
+    </Icon>
+  );
+}
+
+export function SparkleIcon() {
+  return (
+    <Icon>
+      <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
+    </Icon>
+  );
+}

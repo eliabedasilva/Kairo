@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { getHealth } from "./api";
+import { clearChat, errorText, getHealth } from "./api";
+import ConfirmDialog from "./components/ConfirmDialog";
 import {
   ChatIcon,
   GearIcon,
@@ -32,6 +33,11 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<Tab>("chat");
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>(readTheme);
+  const [clearOpen, setClearOpen] = useState(false);
+  const [clearing, setClearing] = useState(false);
+  const [clearError, setClearError] = useState<string | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const [chatStarted, setChatStarted] = useState(false);
 
   useEffect(() => {
     applyTheme(theme);
@@ -58,6 +64,21 @@ export default function App() {
   }, []);
 
   const nextTheme: Theme = theme === "dark" ? "light" : "dark";
+
+  async function handleClear() {
+    setClearing(true);
+    setClearError(null);
+    try {
+      await clearChat();
+      setClearOpen(false);
+      setChatStarted(false);
+      setRefreshVersion((value) => value + 1);
+    } catch (error) {
+      setClearError(errorText(error));
+    } finally {
+      setClearing(false);
+    }
+  }
 
   return (
     <div className="app-shell" data-collapsed={collapsed}>
@@ -134,24 +155,52 @@ export default function App() {
           <button
             type="button"
             className="sidebar-action clear-button"
-            disabled
             aria-label="Clear"
-            aria-describedby="clear-hint"
+            aria-haspopup="dialog"
+            disabled={!chatStarted}
+            title={chatStarted ? "Clear the chat" : "Start a chat first"}
+            onClick={() => {
+              setClearError(null);
+              setClearOpen(true);
+            }}
           >
             <TrashIcon />
             <span className="action-label">Clear</span>
           </button>
-          <span id="clear-hint" className="clear-hint">
-            Available with the Chat tab.
-          </span>
         </div>
       </aside>
 
       <main className="app-main" role="tabpanel" aria-label={activeTab}>
-        {activeTab === "chat" && <ChatTab />}
+        {activeTab === "chat" && (
+          <ChatTab
+            refreshVersion={refreshVersion}
+            onStartedChange={setChatStarted}
+          />
+        )}
         {activeTab === "previews" && <PreviewsTab />}
         {activeTab === "settings" && <SettingsTab />}
       </main>
+
+      {clearOpen && (
+        <ConfirmDialog
+          title="Clear the chat?"
+          confirmLabel="Clear chat"
+          busy={clearing}
+          error={clearError}
+          danger
+          onCancel={() => {
+            if (!clearing) {
+              setClearOpen(false);
+            }
+          }}
+          onConfirm={() => void handleClear()}
+        >
+          <p>
+            This deletes the conversation, transcript review, cuts, panels, and
+            render outputs. The video and raw transcript are kept.
+          </p>
+        </ConfirmDialog>
+      )}
     </div>
   );
 }

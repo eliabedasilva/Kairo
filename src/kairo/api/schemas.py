@@ -9,6 +9,7 @@ __all__ = [
     "ChatMessage",
     "ChatRequest",
     "ChatResponse",
+    "ChatStartResponse",
     "ClearResponse",
     "ConnectionCheck",
     "ConnectionTestRequest",
@@ -40,6 +41,10 @@ class ChatHistoryResponse(BaseModel):
 class ChatResponse(BaseModel):
     reply: str
     member: str | None = None
+    state: dict
+
+
+class ChatStartResponse(BaseModel):
     state: dict
 
 

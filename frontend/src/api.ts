@@ -47,6 +47,70 @@ export interface ConnectionTestResponse {
   transcription: ConnectionCheck;
 }
 
+export interface RunState {
+  video: {
+    path: string | null;
+    exists: boolean;
+    duration: number | null;
+    width: number | null;
+    height: number | null;
+  };
+  transcript: { path: string; exists: boolean; segments: number };
+  review: {
+    suggestions: boolean;
+    reviewed: boolean;
+    pending: number;
+    applied: number;
+    rejected: number;
+    active_segments: number;
+  };
+  find: {
+    candidates: number;
+    cuts: number;
+    proposed: number;
+    confirmed: number;
+    discarded: number;
+  };
+  panels: { finalized: number; cut_ids: string[] };
+  render: { artifact: boolean; previews: number; outputs: string[] };
+  chat: { path: string; exists: boolean; started: boolean };
+}
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  created_at: number | null;
+}
+
+export interface ChatHistoryResponse {
+  messages: ChatMessage[];
+}
+
+export interface ChatTurnResponse {
+  reply: string;
+  member: string | null;
+  state: unknown;
+}
+
+export interface ChatStartResponse {
+  state: RunState;
+}
+
+export interface VideoResponse {
+  video: string;
+  state: RunState;
+}
+
+export interface TranscribeResponse {
+  transcript: string;
+  state: RunState;
+}
+
+export interface ClearResponse {
+  removed: string[];
+  state: RunState;
+}
+
 export class ApiRequestError extends Error {
   readonly status: number;
   readonly code: string;
@@ -57,6 +121,13 @@ export class ApiRequestError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+export function errorText(error: unknown): string {
+  if (error instanceof ApiRequestError) {
+    return error.message;
+  }
+  return "Something went wrong. Try again.";
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -76,6 +147,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       }
     } catch {
       // Keep the fallback message when the body is not JSON.
+    }
+    if (response.status === 404 || response.status === 405) {
+      message =
+        "The local server does not support this action. Restart kairo-web and try again.";
     }
     throw new ApiRequestError(response.status, code, message);
   }
@@ -109,4 +184,36 @@ export function testSettings(
     "/api/settings/test",
     jsonInit("POST", draft),
   );
+}
+
+export function getState(): Promise<RunState> {
+  return request<RunState>("/api/state");
+}
+
+export function uploadVideo(file: File, replace: boolean): Promise<VideoResponse> {
+  const body = new FormData();
+  body.append("file", file);
+  body.append("replace", replace ? "true" : "false");
+  return request<VideoResponse>("/api/video", { method: "POST", body });
+}
+
+export function transcribeVideo(force = false): Promise<TranscribeResponse> {
+  const query = force ? "?force=true" : "";
+  return request<TranscribeResponse>(`/api/transcribe${query}`, { method: "POST" });
+}
+
+export function getChat(): Promise<ChatHistoryResponse> {
+  return request<ChatHistoryResponse>("/api/chat");
+}
+
+export function startChat(): Promise<ChatStartResponse> {
+  return request<ChatStartResponse>("/api/chat/start", { method: "POST" });
+}
+
+export function sendChat(message: string): Promise<ChatTurnResponse> {
+  return request<ChatTurnResponse>("/api/chat", jsonInit("POST", { message }));
+}
+
+export function clearChat(): Promise<ClearResponse> {
+  return request<ClearResponse>("/api/clear", { method: "POST" });
 }

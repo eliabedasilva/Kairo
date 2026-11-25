@@ -71,6 +71,104 @@ def test_transcribe_without_video_returns_missing_video(api: ApiHarness):
     assert response.json()["error"]["code"] == "missing_video"
 
 
+def _seed_derived_artifacts(api: ApiHarness) -> None:
+    api.chat.messages = [{"role": "user", "content": "hello", "created_at": 1}]
+    _write_json(api.paths.suggestions, [{"id": "S1", "status": "pending"}])
+    _write_json(api.paths.reviewed, [{"id": "S1"}])
+    _write_json(api.paths.candidates, [{"id": "C1", "status": "proposed"}])
+    _write_json(api.paths.cuts, [{"id": "C1"}])
+    _write_json(api.paths.panels, [{"cut_id": "C1"}])
+    _write_json(api.paths.render, [{"cut_id": "C1"}])
+    (api.paths.preview_dir / "C1").mkdir(parents=True)
+    (api.paths.preview_dir / "C1" / "p1_c0.png").write_bytes(b"png")
+    (api.paths.outputs_dir / "C1.png").write_bytes(b"png")
+
+
+def test_transcribe_without_force_keeps_chat_and_derived_artifacts(api: ApiHarness):
+    upload(api)
+    api.client.post("/api/transcribe")
+    _seed_derived_artifacts(api)
+    cleared = api.chat.cleared
+
+    response = api.client.post("/api/transcribe")
+
+    assert response.status_code == 200
+    assert len(api.transcribe_calls) == 1
+    assert api.chat.cleared == cleared
+    assert api.chat.messages != []
+    for path in (
+        api.paths.suggestions,
+        api.paths.reviewed,
+        api.paths.candidates,
+        api.paths.cuts,
+        api.paths.panels,
+        api.paths.render,
+    ):
+        assert path.is_file()
+
+
+def test_force_transcribe_replaces_transcript_and_clears_chat_and_artifacts(
+    api: ApiHarness,
+):
+    upload(api)
+    api.client.post("/api/transcribe")
+    _seed_derived_artifacts(api)
+    api.paths.transcript.write_text(
+        json.dumps([{"start": 0.0, "end": 1.0, "text": "old"}]), encoding="utf-8"
+    )
+    cleared = api.chat.cleared
+
+    response = api.client.post("/api/transcribe", params={"force": "true"})
+
+    assert response.status_code == 200
+    assert len(api.transcribe_calls) == 2
+    assert json.loads(api.paths.transcript.read_text(encoding="utf-8")) == [
+        {"start": 0.0, "end": 2.0, "text": "hello"}
+    ]
+    assert api.paths.current_video is not None
+    assert api.chat.cleared == cleared + 1
+    assert api.chat.messages == []
+    for path in (
+        api.paths.suggestions,
+        api.paths.reviewed,
+        api.paths.candidates,
+        api.paths.cuts,
+        api.paths.panels,
+        api.paths.render,
+    ):
+        assert not path.exists()
+    assert not api.paths.preview_dir.exists()
+    assert list(api.paths.outputs_dir.glob("*.png")) == []
+    assert response.json()["state"]["transcript"]["segments"] == 1
+    assert response.json()["state"]["find"]["cuts"] == 0
+
+
+def test_force_transcribe_failure_keeps_the_previous_state(api: ApiHarness):
+    upload(api)
+    api.client.post("/api/transcribe")
+    _seed_derived_artifacts(api)
+    api.paths.transcript.write_text(
+        json.dumps([{"start": 0.0, "end": 1.0, "text": "old"}]), encoding="utf-8"
+    )
+
+    def explode(video):
+        raise RuntimeError("model exploded")
+
+    api.workspace._transcribe_fn = explode
+
+    response = api.client.post("/api/transcribe", params={"force": "true"})
+
+    assert response.status_code == 502
+    assert response.json()["error"]["code"] == "transcription_failed"
+    assert "model exploded" not in response.text
+    assert json.loads(api.paths.transcript.read_text(encoding="utf-8")) == [
+        {"start": 0.0, "end": 1.0, "text": "old"}
+    ]
+    assert api.chat.messages != []
+    assert api.paths.cuts.is_file()
+    assert api.paths.render.is_file()
+
+
 def test_clear_preserves_video_and_transcript(api: ApiHarness):
     upload(api)
     api.client.post("/api/transcribe")

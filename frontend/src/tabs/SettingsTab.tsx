@@ -68,7 +68,7 @@ function describeKey(state: KeyState | undefined): string {
     return "Not set.";
   }
   return state.source === "env"
-    ? "Configured from .env."
+    ? "Configured from .env. Edit the file to change it."
     : "Configured in data/settings.json.";
 }
 
@@ -373,31 +373,33 @@ export default function SettingsTab() {
                     setStatus(null);
                   }}
                 />
-                <p className="field-hint">
-                  {clearing
-                    ? "The saved key will be removed when you save."
-                    : replacing
-                      ? "A new key will be saved."
-                      : describeKey(state)}
-                </p>
-                {state?.configured && !clearing && (
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => clearKey(field)}
-                  >
-                    Clear saved key
-                  </button>
-                )}
-                {clearing && (
-                  <button
-                    type="button"
-                    className="link-button"
-                    onClick={() => keepKey(field)}
-                  >
-                    Keep saved key
-                  </button>
-                )}
+                <div className="key-status">
+                  <p className="field-hint">
+                    {clearing
+                      ? "The saved key will be removed when you save."
+                      : replacing
+                        ? "A new key will be saved."
+                        : describeKey(state)}
+                  </p>
+                  {state?.source === "settings" && !clearing && (
+                    <button
+                      type="button"
+                      className="key-action"
+                      onClick={() => clearKey(field)}
+                    >
+                      Clear saved key
+                    </button>
+                  )}
+                  {clearing && (
+                    <button
+                      type="button"
+                      className="key-action"
+                      onClick={() => keepKey(field)}
+                    >
+                      Keep saved key
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

@@ -63,11 +63,26 @@ def upload_video(
 
 
 @router.post("/transcribe", response_model=TranscribeResponse)
-def transcribe_video(request: Request) -> TranscribeResponse:
-    """Transcribe the active video, or return the existing transcript."""
+def transcribe_video(
+    request: Request, force: bool = False
+) -> TranscribeResponse:
+    """Transcribe the active video, or replace a stale transcript when forced."""
     workspace = request.app.state.workspace
     with mutation_lock(request):
-        transcript = workspace.transcribe()
+        transcript = workspace.transcribe(force=force)
+        if force:
+            try:
+                request.app.state.chat_store.clear()
+            except Exception as exc:
+                logger.error(
+                    "chat clear after re-transcription failed (%s)",
+                    type(exc).__name__,
+                )
+                raise ApiError(
+                    500,
+                    "internal_error",
+                    "The transcript was replaced, but the previous chat could not be cleared.",
+                ) from exc
     return TranscribeResponse(
         transcript=workspace.paths.relative(transcript),
         state=workspace.state(),
