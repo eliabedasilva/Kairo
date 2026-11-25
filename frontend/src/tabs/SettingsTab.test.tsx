@@ -159,6 +159,24 @@ describe("SettingsTab", () => {
     expect(screen.getAllByText("Not set.").length).toBeGreaterThan(0);
   });
 
+  it("does not offer to clear a key that comes from .env", async () => {
+    stubFetch(() =>
+      jsonResponse({
+        settings: defaultSettings,
+        keys: {
+          openrouter_api_key: { configured: true, source: "env" },
+          groq_api_key: { configured: false, source: null },
+        },
+      }),
+    );
+
+    render(<SettingsTab />);
+    await screen.findByLabelText("Local Whisper model");
+
+    expect(screen.getByText(/Configured from \.env/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear saved key" })).toBeNull();
+  });
+
   it("shows a load error with a retry action", async () => {
     stubFetch(() =>
       jsonResponse(

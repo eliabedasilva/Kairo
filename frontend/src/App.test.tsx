@@ -1,8 +1,14 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "./App";
-import { jsonResponse, settingsResponse } from "./test/fixtures";
+import type { RunState } from "./api";
+import {
+  emptyState,
+  jsonResponse,
+  readyState,
+  settingsResponse,
+} from "./test/fixtures";
 
 afterEach(() => {
   cleanup();
@@ -11,17 +17,34 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
-function stubApi() {
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url === "/api/health") {
-      return jsonResponse({ status: "ok" });
-    }
-    if (url === "/api/settings") {
-      return jsonResponse(settingsResponse);
-    }
-    return jsonResponse({ error: { code: "not_found", message: "nope" } }, false);
-  });
+function stubApi(initialState: RunState = emptyState) {
+  let current = initialState;
+  const fetchMock = vi.fn(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/health") {
+        return jsonResponse({ status: "ok" });
+      }
+      if (url === "/api/settings") {
+        return jsonResponse(settingsResponse);
+      }
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(current);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({ messages: [] });
+      }
+      if (url === "/api/clear" && method === "POST") {
+        current = emptyState;
+        return jsonResponse({ removed: [], state: current });
+      }
+      return jsonResponse(
+        { error: { code: "not_found", message: "nope" } },
+        false,
+      );
+    },
+  );
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
@@ -38,7 +61,7 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "Previews" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Settings" })).toBeTruthy();
     expect(
-      screen.getByText(/Upload one video, transcribe it/, { exact: false }),
+      await screen.findByText(/Choose a file or drag it here/),
     ).toBeTruthy();
 
     const status = await screen.findByTestId("api-status");
@@ -64,14 +87,49 @@ describe("App", () => {
     expect(screen.getByText(/Pick one candidate frame per panel/)).toBeTruthy();
   });
 
-  it("keeps the global Clear disabled until the chat phase", () => {
+  it("disables Clear until a chat is started", async () => {
     stubApi();
 
     render(<App />);
 
-    const clear = screen.getByRole("button", { name: "Clear" });
-    expect(clear).toHaveProperty("disabled", true);
-    expect(screen.getByText("Available with the Chat tab.")).toBeTruthy();
+    expect(await screen.findByText("Choose a file or drag it here")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Clear" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  it("confirms before clearing and returns to the start screen", async () => {
+    const fetchMock = stubApi(readyState);
+
+    render(<App />);
+    await screen.findByLabelText("Message");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Clear" }),
+      ).toHaveProperty("disabled", false);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(screen.getByRole("dialog", { name: "Clear the chat?" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url) === "/api/clear"),
+    ).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear chat" }));
+
+    expect(
+      await screen.findByText("Choose a file or drag it here"),
+    ).toBeTruthy();
+    expect(
+      fetchMock.mock.calls.filter(([url]) => String(url) === "/api/clear"),
+    ).toHaveLength(1);
+    expect(
+      screen.getByRole("button", { name: "Clear" }),
+    ).toHaveProperty("disabled", true);
   });
 
   it("loads the settings tab on navigation", async () => {
