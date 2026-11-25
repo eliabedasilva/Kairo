@@ -8,7 +8,12 @@ from kairo.agents.agent_team import build_kairo_team, run_team_turn
 from kairo.agents.chat_store import ChatStore
 from kairo.api.deps import mutation_lock
 from kairo.api.errors import ApiError
-from kairo.api.schemas import ChatHistoryResponse, ChatRequest, ChatResponse
+from kairo.api.schemas import (
+    ChatHistoryResponse,
+    ChatRequest,
+    ChatResponse,
+    ChatStartResponse,
+)
 from kairo.run.errors import RunError
 from kairo.run.paths import RunPaths
 
@@ -27,6 +32,33 @@ def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
         session_id=chat_store.session_id,
     )
     return run_team_turn(message, paths.transcript, team=team)
+
+
+@router.post("/chat/start", response_model=ChatStartResponse)
+def start_chat(request: Request) -> ChatStartResponse:
+    """Start a clean chat on the stored video and transcript."""
+    workspace = request.app.state.workspace
+    chat_store = request.app.state.chat_store
+
+    with mutation_lock(request):
+        if not workspace.paths.transcript.is_file():
+            raise ApiError(
+                409,
+                "missing_transcript",
+                "Transcribe a video before starting a chat.",
+            )
+        try:
+            chat_store.clear()
+            workspace.start_chat()
+        except ApiError:
+            raise
+        except Exception as exc:
+            logger.error("chat start failed (%s)", type(exc).__name__)
+            raise ApiError(
+                500, "internal_error", "The chat could not be started."
+            ) from exc
+
+    return ChatStartResponse(state=workspace.state())
 
 
 @router.get("/chat", response_model=ChatHistoryResponse)

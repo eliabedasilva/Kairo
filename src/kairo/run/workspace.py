@@ -120,6 +120,18 @@ class RunWorkspace:
         with self._mutation():
             return self._clear_chat_locked()
 
+    def start_chat(self) -> Path:
+        """Start a clean chat on the stored video/transcript.
+
+        The derived artifacts are discarded so the conversation begins from the
+        transcript, and the started marker makes the mode survive a reload.
+        """
+        with self._mutation():
+            self._clear_chat_locked()
+            self.paths.chat_started.parent.mkdir(parents=True, exist_ok=True)
+            self.paths.chat_started.write_text("", encoding="utf-8")
+            return self.paths.chat_started
+
     def reset(self) -> list[Path]:
         """Delete the video, transcript, chat, and every derived artifact."""
         with self._mutation():
@@ -202,6 +214,7 @@ class RunWorkspace:
             self.paths.panels,
             self.paths.render,
             self.paths.preview_dir,
+            self.paths.chat_started,
         ):
             self._remove(path, removed)
 

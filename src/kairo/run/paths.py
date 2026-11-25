@@ -90,6 +90,11 @@ class RunPaths:
         return self.data_dir / "chat"
 
     @property
+    def chat_started(self) -> Path:
+        """Marker for an explicit chat started from the start screen."""
+        return self.chat / "started"
+
+    @property
     def settings(self) -> Path:
         return self.data_dir / "settings.json"
 

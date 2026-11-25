@@ -207,6 +207,7 @@ def test_transcribe_force_replaces_and_clears_derived_artifacts(
     _write_json(ws.paths.panels, [{"cut_id": "C1"}])
     _write_json(ws.paths.render, [{"cut_id": "C1"}])
     _write_chat_store(ws.paths)
+    ws.paths.chat_started.write_text("", encoding="utf-8")
     (ws.paths.preview_dir / "C1").mkdir(parents=True)
     (ws.paths.preview_dir / "C1" / "p1_c0.png").write_bytes(b"png")
     (ws.paths.outputs_dir / "C1.png").write_bytes(b"png")
@@ -219,6 +220,7 @@ def test_transcribe_force_replaces_and_clears_derived_artifacts(
     assert not ws.paths.cuts.exists()
     assert not ws.paths.panels.exists()
     assert not ws.paths.render.exists()
+    assert not ws.paths.chat_started.exists()
     assert ws.paths.chat.is_dir()
     assert not ws.paths.preview_dir.exists()
     assert list(ws.paths.outputs_dir.glob("*.png")) == []
@@ -269,6 +271,7 @@ def test_clear_chat_preserves_video_transcript_and_settings(
     _write_json(ws.paths.panels, [{"cut_id": "C1"}])
     _write_json(ws.paths.render, [{"cut_id": "C1"}])
     _write_chat_store(ws.paths)
+    ws.paths.chat_started.write_text("", encoding="utf-8")
     (ws.paths.preview_dir / "C1").mkdir(parents=True)
     (ws.paths.preview_dir / "C1" / "p1_c0.png").write_bytes(b"png")
     (ws.paths.outputs_dir / "C1.png").write_bytes(b"png")
@@ -282,10 +285,32 @@ def test_clear_chat_preserves_video_transcript_and_settings(
     assert not ws.paths.cuts.exists()
     assert not ws.paths.panels.exists()
     assert not ws.paths.render.exists()
+    assert not ws.paths.chat_started.exists()
     assert ws.paths.chat.is_dir()
     assert not ws.paths.preview_dir.exists()
     assert list(ws.paths.outputs_dir.glob("*.png")) == []
     assert ws.paths.chat not in removed
+
+
+def test_start_chat_marks_started_and_clears_derived_artifacts(
+    tmp_path: Path, make_workspace
+):
+    ws = make_workspace()
+    ws.start_new_run(_source(tmp_path))
+    ws.transcribe()
+    _write_json(ws.paths.suggestions, [{"id": "S1"}])
+    _write_json(ws.paths.cuts, [{"id": "C1"}])
+    _write_chat_store(ws.paths)
+
+    marker = ws.start_chat()
+
+    assert marker == ws.paths.chat_started
+    assert marker.is_file()
+    assert ws.state()["chat"]["started"] is True
+    assert ws.paths.current_video is not None
+    assert ws.paths.transcript.is_file()
+    assert not ws.paths.suggestions.exists()
+    assert not ws.paths.cuts.exists()
 
 
 def test_reset_removes_the_run_and_preserves_settings(tmp_path: Path, make_workspace):
@@ -294,11 +319,13 @@ def test_reset_removes_the_run_and_preserves_settings(tmp_path: Path, make_works
     ws.transcribe()
     ws.paths.settings.write_text('{"max_video_seconds": 300}', encoding="utf-8")
     _write_chat_store(ws.paths)
+    ws.paths.chat_started.write_text("", encoding="utf-8")
 
     ws.reset()
 
     assert ws.paths.current_video is None
     assert not ws.paths.transcript.exists()
+    assert not ws.paths.chat_started.exists()
     assert ws.paths.chat.is_dir()
     assert ws.paths.settings.is_file()
 

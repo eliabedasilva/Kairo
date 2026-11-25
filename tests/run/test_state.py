@@ -46,7 +46,11 @@ def test_empty_run_state_reports_nothing_configured(tmp_path: Path):
     }
     assert state["panels"] == {"finalized": 0, "cut_ids": []}
     assert state["render"] == {"artifact": False, "previews": 0, "outputs": []}
-    assert state["chat"] == {"path": "data/chat", "exists": False}
+    assert state["chat"] == {
+        "path": "data/chat",
+        "exists": False,
+        "started": False,
+    }
 
 
 def test_populated_run_state_reports_artifacts_and_counts(
@@ -90,6 +94,7 @@ def test_populated_run_state_reports_artifacts_and_counts(
     _write_json(paths.render, [{"cut_id": "C1"}])
     paths.chat.mkdir(parents=True, exist_ok=True)
     (paths.chat / "agno_sessions.json").write_text("[]", encoding="utf-8")
+    paths.chat_started.write_text("", encoding="utf-8")
 
     preview = paths.preview_dir / "C1" / "p1_c0.png"
     preview.parent.mkdir(parents=True)
@@ -129,7 +134,11 @@ def test_populated_run_state_reports_artifacts_and_counts(
         "previews": 2,
         "outputs": ["data/outputs/C1.png"],
     }
-    assert state["chat"] == {"path": "data/chat", "exists": True}
+    assert state["chat"] == {
+        "path": "data/chat",
+        "exists": True,
+        "started": True,
+    }
 
 
 def test_malformed_json_is_tolerated(tmp_path: Path):
