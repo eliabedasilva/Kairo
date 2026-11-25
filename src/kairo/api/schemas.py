@@ -17,6 +17,13 @@ __all__ = [
     "ErrorInfo",
     "ErrorResponse",
     "KeyState",
+    "RenderAvailability",
+    "RenderCandidate",
+    "RenderCut",
+    "RenderPanel",
+    "RenderPreviews",
+    "RenderStateResponse",
+    "SelectionRequest",
     "SettingsResponse",
     "SettingsUpdate",
     "TranscribeResponse",
@@ -61,6 +68,57 @@ class TranscribeResponse(BaseModel):
 class ClearResponse(BaseModel):
     removed: list[str]
     state: dict
+
+
+class RenderCandidate(BaseModel):
+    index: int
+    timestamp: float
+    score: float
+    image: str
+
+
+class RenderPanel(BaseModel):
+    panel_index: int
+    text: str
+    start: float
+    end: float
+    selected: int | None = None
+    candidates: list[RenderCandidate]
+
+
+class RenderCut(BaseModel):
+    cut_id: str
+    title: str
+    start: float | None = None
+    end: float | None = None
+    status: Literal["no_preview", "ready", "rendered", "incomplete"]
+    detail: str | None = None
+    output: str | None = None
+    download: str | None = None
+    panels: list[RenderPanel]
+
+
+class RenderPreviews(BaseModel):
+    exists: bool
+    outdated: bool
+
+
+class RenderAvailability(BaseModel):
+    exists: bool
+
+
+class RenderStateResponse(BaseModel):
+    previews: RenderPreviews
+    panels: RenderAvailability
+    video: RenderAvailability
+    transcript: RenderAvailability
+    cuts: list[RenderCut]
+
+
+class SelectionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_index: int = Field(ge=0)
 
 
 class ErrorInfo(BaseModel):

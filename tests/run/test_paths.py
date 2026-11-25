@@ -48,6 +48,28 @@ def test_output_for_rejects_path_traversal(tmp_path: Path):
             paths.output_for(value)
 
 
+def test_preview_image_builds_the_fixed_path(tmp_path: Path):
+    paths = RunPaths(root=tmp_path)
+
+    assert (
+        paths.preview_image("C1", 2, 3)
+        == paths.preview_dir / "C1" / "p2_c3.png"
+    )
+
+
+def test_preview_image_rejects_invalid_inputs(tmp_path: Path):
+    paths = RunPaths(root=tmp_path)
+
+    for value in ("", " ", "../C1", "dir/C1", "dir\\C1", ".", ".."):
+        with pytest.raises(ValueError):
+            paths.preview_image(value, 1, 0)
+    for panel in (0, 7, -1):
+        with pytest.raises(ValueError):
+            paths.preview_image("C1", panel, 0)
+    with pytest.raises(ValueError):
+        paths.preview_image("C1", 1, -1)
+
+
 def test_relative_keeps_paths_inside_the_root_portable(tmp_path: Path):
     paths = RunPaths(root=tmp_path)
     inside = paths.transcripts_dir / "transcript.json"

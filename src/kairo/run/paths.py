@@ -10,6 +10,16 @@ __all__ = ["VIDEO_SUFFIXES", "RunPaths"]
 
 VIDEO_SUFFIXES = (".mp4", ".mov", ".mkv", ".avi", ".webm")
 
+PANELS_PER_CUT = 6
+
+
+def _clean_cut_id(cut_id: str) -> str:
+    """Return a cut id safe to use as a path segment."""
+    cleaned = str(cut_id).strip()
+    if not cleaned or cleaned in {".", ".."} or "/" in cleaned or "\\" in cleaned:
+        raise ValueError(f"invalid cut_id: {cut_id!r}")
+    return cleaned
+
 
 @dataclass(frozen=True)
 class RunPaths:
@@ -100,10 +110,25 @@ class RunPaths:
 
     def output_for(self, cut_id: str) -> Path:
         """Final PNG path for a cut id, rejecting path traversal."""
-        cleaned = str(cut_id).strip()
-        if not cleaned or cleaned in {".", ".."} or "/" in cleaned or "\\" in cleaned:
-            raise ValueError(f"invalid cut_id: {cut_id!r}")
-        return self.outputs_dir / f"{cleaned}.png"
+        return self.outputs_dir / f"{_clean_cut_id(cut_id)}.png"
+
+    def preview_image(
+        self, cut_id: str, panel_index: int, candidate_index: int
+    ) -> Path:
+        """Preview candidate PNG, rejecting path traversal and invalid indexes."""
+        cleaned = _clean_cut_id(cut_id)
+        panel = int(panel_index)
+        candidate = int(candidate_index)
+        if not 1 <= panel <= PANELS_PER_CUT:
+            raise ValueError(
+                f"panel_index must be between 1 and {PANELS_PER_CUT} "
+                f"(got {panel_index})"
+            )
+        if candidate < 0:
+            raise ValueError(
+                f"candidate_index must be >= 0 (got {candidate_index})"
+            )
+        return self.preview_dir / cleaned / f"p{panel}_c{candidate}.png"
 
     def relative(self, path: str | Path) -> str:
         """Store paths relative to the project root when possible."""
