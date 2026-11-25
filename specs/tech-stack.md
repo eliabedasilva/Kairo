@@ -15,12 +15,13 @@ src/kairo/
     deps.py           #   non-blocking API mutation lock
     errors.py         #   stable JSON error contract + Phase 12 exception mapping
     schemas.py        #   Pydantic request/response models
+    render_view.py    #   Previews read model: panels + render state -> API URLs
     routes/           #   one module per route group
       health.py
       run.py          #   state, video, transcribe, clear
       chat.py         #   persisted history, chat turn, default team runner
       settings.py     #   masked settings read/write + connection test
-      render.py       #   (Phase 16) preview, selection, final image, download
+      render.py       #   preview, selection, final image, media, downloads
   agents/             # Agno agents, prompts, and the composed team
     agent_transcript.py
     agent_find.py
@@ -53,8 +54,8 @@ src/kairo/
 frontend/src/
   App.tsx             # left-sidebar shell (three tabs), Clear, and themes
   api.ts              # typed fetch helpers and shared response types
-  components/         # ConfirmDialog and RunSummary (Phases 15-16)
-  tabs/               # ChatTab, PreviewsTab, SettingsTab
+  components/         # ConfirmDialog
+  tabs/               # ChatTab, PreviewsTab (candidate grid), SettingsTab
   theme.ts            # dark/light theme persistence
   test/               # shared component-test fixtures
 ```
@@ -118,12 +119,13 @@ Clear semantics:
 
 - **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js. Assistant replies render with `react-markdown` + `remark-gfm`. The shell is a fixed left sidebar with Chat, Previews, and Settings, a three-line toggle that hides the sidebar completely, a dark/light theme switch persisted in `localStorage`, and the global Clear at the bottom. Tab state lives in React; no router or state library is planned for the local MVP.
 - **Back-end:** FastAPI in the thin adapter `src/kairo/api/app.py`, reusing the existing Python core; Uvicorn serves the ASGI app. Route groups cover health, run, chat, settings, and render.
-- **API contract:** synchronous JSON routes with a stable `{"error": {"code", "message"}}` body. `python-multipart` handles video uploads. The Phase 13 routes are `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`. Phase 14 adds `GET /api/settings`, `PUT /api/settings`, and `POST /api/settings/test`. Phase 15 adds the optional `force` flag to `POST /api/transcribe` and `POST /api/chat/start`.
+- **API contract:** synchronous JSON routes with a stable `{"error": {"code", "message"}}` body. `python-multipart` handles video uploads. The Phase 13 routes are `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`. Phase 14 adds `GET /api/settings`, `PUT /api/settings`, and `POST /api/settings/test`. Phase 15 adds the optional `force` flag to `POST /api/transcribe` and `POST /api/chat/start`. Phase 16 adds `GET /api/render`, `POST /api/render/previews`, `PUT /api/render/cuts/{cut_id}/panels/{panel_index}/selection`, `POST /api/render/cuts/{cut_id}/render`, candidate and final image routes, a single PNG download, and a ZIP download for multiple cuts.
 - **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
 - **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). The Settings tab edits the same values. Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs. Render settings (`render_candidate_count`, `render_preview_size`) and `max_video_seconds` follow the same precedence. Phase 14 adds masked key reads (`configured` + source only), a validated write that keeps an empty secret and clears only listed keys without copying `.env` secrets into the file, and a non-persisted connection test (`config/checks.py`) that runs one minimal LLM completion and reports transcription readiness. Invalid values return `422 invalid_settings`; malformed bodies remain `422 invalid_request`.
 - **Single run and chat persistence:** one active video and one chat. `ChatStore` wraps Agno's native `JsonDb` at `data/chat/` with the fixed session `kairo`. The team is rebuilt per chat request with that db/session. `ChatStore.history()` keeps only team-level runs (Agno also stores a member run with the same input/reply) and orders them chronologically, so each turn appears once. Clear calls `delete_session` and then clears the derived artifacts; the core workspace does not delete the chat store. `data/chat/started` is a marker owned by the workspace: `start_chat()` writes it after clearing the derived artifacts, and Clear/force/reset remove it, so `GET /api/state` can report `chat.started` and the tab can restore the right mode after a reload. `JsonDb` ships with Agno 3.1.12 and needs no additional dependency.
 - **Chat tab (Phase 15, revised):** two modes. The start screen centers a dropzone and the **Use Video and Transcript Stored** action; choosing or dropping a video opens an inline confirmation, then the tab uploads (replacing with confirmation), transcribes, and calls `POST /api/chat/start`. The active conversation shows markdown assistant replies with an avatar, right-aligned user bubbles, and a rounded composer with an embedded send arrow. Clear is enabled only while `chat.started`, confirms, and returns to the start screen. Re-transcription (`force=true`) and the retry after a failed transcription live on the start screen and restart the chat.
+- **Previews tab (Phase 16):** an explicit **Generate previews** action builds candidates for every confirmed cut; no auto-generation. The tab shows one cut at a time from a checkbox list (all cuts checked by default) and a 2x3 grid. Each panel displays the selected candidate with `‹`/`›` arrows, an `n/N` counter, and a CSS caption overlay; every click persists through `set_selection` and clears the cut's final `output`. **Generate images** renders only the checked cuts one request at a time, and the download is a single PNG or a ZIP when more than one cut is generated. A `panels.json` newer than `render.json` shows an outdated banner and blocks generation; incomplete cuts are flagged and cannot be generated. Media routes resolve files under `data/outputs/` only and send `Cache-Control: no-store`.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
 ## Agent Frameworks and Providers
@@ -142,7 +144,7 @@ Clear semantics:
 - `ruff` for Python linting.
 - Vitest + React Testing Library with jsdom for front-end component/interaction tests; consider browser end-to-end tests when the user flow is implemented.
 - `httpx` as a development dependency for testing FastAPI endpoints.
-- `Vitest` + React Testing Library cover the shell, Settings, and Chat flows with `fetch` stubs, including the forced re-transcription confirmation and Clear.
+- `Vitest` + React Testing Library cover the shell, Settings, Chat, and Previews flows with `fetch` stubs, including the forced re-transcription confirmation, Clear, candidate navigation, per-cut generation, downloads, and render errors.
 - The main path (upload → transcribe → chat → preview → final) is covered with fakes/doubles in Phase 13 (API) and Phase 17 (end-to-end).
 
 ## Local Runtime
@@ -154,6 +156,6 @@ Clear semantics:
 ## Deferred to Phase Plans
 
 - Chat transport is synchronous request/response in Phase 13; SSE/streaming remains a later option.
-- Previews layout and candidate-selection interaction in Phase 16.
+- Previews refinements beyond the one-cut-at-a-time layout and arrow navigation remain for later.
 - Settings field layout and validation in Phase 14.
 - Loading, progress, and error-state details across the three tabs, completed in Phase 17.

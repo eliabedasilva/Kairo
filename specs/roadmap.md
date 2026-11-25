@@ -130,10 +130,10 @@ Phases 0–11 record the completed foundation: transcription, the specialist age
 
 ## Phase 16 — Previews Tab
 **Goal:** turn a confirmed cut into preview candidates and a downloadable final image.
-- [ ] add preview, candidate, selection, final render, and download routes
-- [ ] add the cut view, 2x3 grid, per-panel candidate selection, generation, and download
-- [ ] handle incomplete panels and per-cut status
-- [ ] cover the flow with fixture-based tests
+- [x] add preview, candidate, selection, final render, and download routes
+- [x] add the cut view, 2x3 grid, per-panel candidate selection, generation, and download
+- [x] handle incomplete panels and per-cut status
+- [x] cover the flow with fixture-based tests
 - **Done:** a confirmed cut produces previews, the user picks one frame per panel, generates the 1080x1620 image, and downloads it.
 
 ## Phase 17 — Local Delivery and Quality

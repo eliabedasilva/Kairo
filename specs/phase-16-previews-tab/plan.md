@@ -81,7 +81,7 @@ Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_inpu
 - [x] 3. **Render routes** — preview generation, selection, per-cut final render, media, single download, and ZIP; stable errors and `mutation_lock`; clear `output` in `set_selection`; tests with fake preview/render functions and tiny PNG fixtures (no video, model, or provider). Touches: `src/kairo/api/routes/render.py`, `src/kairo/api/app.py`, `src/kairo/render/preview.py`, `tests/api/`, `tests/render/`.
 - [x] 4. **Front-end API client** — types and fetch helpers for the render read model and actions. Touches: `frontend/src/api.ts`.
 - [x] 5. **Previews tab** — cut list, 2x3 grid, arrows and counter, caption overlay, preview/generate/download flow, per-cut statuses, outdated/incomplete/empty states; component tests with `fetch` stubs. Touches: `frontend/src/tabs/PreviewsTab.tsx`, `frontend/src/tabs/PreviewsTab.test.tsx`, `frontend/src/app.css`.
-- [ ] 6. **Validation and close** — run both suites, exercise the flow locally with a fixture/real run, update `tech-stack.md` and `roadmap.md`, and record the result here.
+- [x] 6. **Validation and close** — run both suites, exercise the flow locally with a fixture/real run, update `tech-stack.md` and `roadmap.md`, and record the result here.
 
 ## Validate
 - `poetry run pytest -q`, `poetry run ruff check src tests`, `npm test --prefix frontend`, and `npm run build --prefix frontend` are green.
@@ -94,6 +94,14 @@ Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_inpu
 - Editing `panels.json` after previews shows the outdated banner and blocks generation until previews are rebuilt.
 - An incomplete cut is flagged and preview generation returns `422 invalid_panels` without partial files.
 - `panels.json`, the transcript, and the reviewed transcript remain unchanged; Clear removes `render.json`, previews, and final PNGs.
+
+## Validation result
+
+- `poetry run pytest -q` → **226 passed**; `poetry run ruff check src tests` clean.
+- `npm test --prefix frontend` → **38 passed**; `npm run build --prefix frontend` clean.
+- Automated tests cover the read model, route errors, media/download headers, ZIP contents, candidate navigation, per-cut generation, single/ZIP downloads, outdated previews, incomplete cuts, and render failures with fakes and tiny fixtures; no video, YuNet download, or provider call.
+- Manual run on a temporary data root with the real `current.mp4` and a six-panel fixture cut: `GET /api/render` returned `no_preview`, preview generation wrote six candidates per panel, `PUT .../selection` selected candidate 2 and cleared `output`, `POST .../render` returned `rendered`, the PNG was served inline and as `attachment; filename="C1.png"`, and a missing candidate returned `404 missing_candidate`.
+- The rendered 1080x1620 image was visually checked: seamless 2x3 grid, verbatim captions, and faces framed as expected.
 
 ## Out of scope
 - Free-form timestamps, advanced editor, new caption styles, and layout changes.
