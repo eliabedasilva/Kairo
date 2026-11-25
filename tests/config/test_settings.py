@@ -75,10 +75,10 @@ def test_render_settings_follow_env_and_file_precedence(tmp_path: Path, monkeypa
 
     settings_file = tmp_path / "settings.json"
     save_settings(
-        Settings(render_candidate_count=7, render_preview_size=720), path=settings_file
+        Settings(render_candidate_count=10, render_preview_size=720), path=settings_file
     )
     from_file = load_settings(settings_file)
-    assert from_file.render_candidate_count == 7
+    assert from_file.render_candidate_count == 10
     assert from_file.render_preview_size == 720
 
 
@@ -127,7 +127,7 @@ def _values(**overrides):
         ("transcribe_provider", "whisper"),
         ("llm_provider", "openai"),
         ("render_candidate_count", 0),
-        ("render_candidate_count", 8),
+        ("render_candidate_count", 11),
         ("render_preview_size", 0),
         ("render_preview_size", 2000),
         ("max_video_seconds", 0),

@@ -88,10 +88,10 @@ describe("SettingsTab", () => {
 
     await renderLoaded();
     fireEvent.change(screen.getByLabelText("Candidate frames per panel"), {
-      target: { value: "9" },
+      target: { value: "11" },
     });
 
-    expect(screen.getByText("Use a whole number from 1 to 7.")).toBeTruthy();
+    expect(screen.getByText("Use a whole number from 1 to 10.")).toBeTruthy();
     expect(
       (screen.getByRole("button", { name: "Save settings" }) as HTMLButtonElement)
         .disabled,

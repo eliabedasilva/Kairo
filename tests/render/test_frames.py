@@ -95,7 +95,7 @@ def test_clamp_candidate_count():
     assert clamp_candidate_count(None) == 5
     assert clamp_candidate_count(0) == 1
     assert clamp_candidate_count(3) == 3
-    assert clamp_candidate_count(99) == 7
+    assert clamp_candidate_count(99) == 10
 
 
 def test_score_prefers_sharp_and_face():
