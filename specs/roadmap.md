@@ -4,7 +4,7 @@
 
 Kairo is a local web app for one person, built around **one active video at a time**. The interface has three tabs:
 
-- **Chat:** upload one short video, start transcription with a Transcribe button, and talk with the Agno agent team to review the transcript, confirm cuts, and build the six-panel grids.
+- **Chat:** drop one short video and confirm that it should be saved and transcribed, then talk with the Agno agent team to review the transcript, confirm cuts, and build the six-panel grids. Replies render as markdown.
 - **Previews:** turn a confirmed cut into deterministic candidate frames, choose one frame per panel, generate the final 1080x1620 image, and download it.
 - **Settings:** configure the LLM and transcription providers, models, language, render options, and API keys.
 
@@ -120,13 +120,13 @@ Phases 0–11 record the completed foundation: transcription, the specialist age
 - **Done:** the app opens with the three tabs, settings persist, keys are never returned to the front-end, and the connection test works.
 
 ## Phase 15 — Chat Tab
-**Goal:** upload, transcribe, and guide the pipeline through the single chat.
-- [ ] add upload with replace confirmation and the Transcribe button with status
-- [ ] render the persisted conversation and send messages to the team
-- [ ] show run state and artifact updates (transcript review, cuts, panels)
-- [ ] make Clear delete the chat and derived artifacts while preserving the video and transcript
-- [ ] cover the flow with component and integration tests using fakes
-- **Done:** the user uploads a video, transcribes it, discusses the transcript, cuts, and panels, and clears the chat without losing the video or transcript.
+**Goal:** drop a video, confirm save and transcription, and guide the pipeline through the single chat.
+- [x] add the start screen with a video dropzone and a confirmation that saves the video and starts transcription
+- [x] render the persisted markdown conversation and send messages to the team
+- [x] add the stored video/transcript start action and persist whether a chat is active
+- [x] make Clear return to the start screen while preserving the video and transcript
+- [x] cover both modes with component and integration tests using fakes
+- **Done:** the user drops a video, confirms save and transcription, discusses the transcript, cuts, and panels in markdown, and clears back to the start screen where the stored artifacts can start a new chat.
 
 ## Phase 16 — Previews Tab
 **Goal:** turn a confirmed cut into preview candidates and a downloadable final image.

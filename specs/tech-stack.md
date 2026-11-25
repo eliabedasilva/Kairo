@@ -51,9 +51,11 @@ src/kairo/
 
 ```text
 frontend/src/
-  App.tsx             # left-sidebar shell (three tabs) and global Clear
+  App.tsx             # left-sidebar shell (three tabs), Clear, and themes
   api.ts              # typed fetch helpers and shared response types
-  tabs/               # ChatTab, PreviewsTab, SettingsTab (Phases 14-16)
+  components/         # ConfirmDialog and RunSummary (Phases 15-16)
+  tabs/               # ChatTab, PreviewsTab, SettingsTab
+  theme.ts            # dark/light theme persistence
   test/               # shared component-test fixtures
 ```
 
@@ -114,13 +116,14 @@ Clear semantics:
 
 ## Local Web App (approved)
 
-- **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js. The shell is a fixed left sidebar with Chat, Previews, and Settings, a three-line toggle that hides the sidebar completely, a dark/light theme switch persisted in `localStorage`, and the global Clear at the bottom. Tab state lives in React; no router or state library is planned for the local MVP.
+- **Front-end:** React + TypeScript + Vite in `frontend/`, using npm with Node.js. Assistant replies render with `react-markdown` + `remark-gfm`. The shell is a fixed left sidebar with Chat, Previews, and Settings, a three-line toggle that hides the sidebar completely, a dark/light theme switch persisted in `localStorage`, and the global Clear at the bottom. Tab state lives in React; no router or state library is planned for the local MVP.
 - **Back-end:** FastAPI in the thin adapter `src/kairo/api/app.py`, reusing the existing Python core; Uvicorn serves the ASGI app. Route groups cover health, run, chat, settings, and render.
-- **API contract:** synchronous JSON routes with a stable `{"error": {"code", "message"}}` body. `python-multipart` handles video uploads. The Phase 13 routes are `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`. Phase 14 adds `GET /api/settings`, `PUT /api/settings`, and `POST /api/settings/test`.
+- **API contract:** synchronous JSON routes with a stable `{"error": {"code", "message"}}` body. `python-multipart` handles video uploads. The Phase 13 routes are `GET /api/state`, `POST /api/video`, `POST /api/transcribe`, `GET /api/chat`, `POST /api/chat`, and `POST /api/clear`. Phase 14 adds `GET /api/settings`, `PUT /api/settings`, and `POST /api/settings/test`. Phase 15 adds the optional `force` flag to `POST /api/transcribe` and `POST /api/chat/start`.
 - **Local launch:** the separate `kairo-web` command starts the app; the back-end serves the built front-end and opens the default browser.
 - **Development:** run Vite and Uvicorn as separate servers to retain front-end hot reload.
 - **Provider configuration:** centralized in `src/kairo/config/settings.py` with persistence in `data/settings.json` (git-ignored) and `.env` fallback loaded via `python-dotenv` (`load_dotenv`). The Settings tab edits the same values. Resolution precedence is `explicit argument > data/settings.json > environment variable (.env) > code default`. Plaintext at rest is an accepted trade-off for now; keys must not be returned to the front-end or written to logs. Render settings (`render_candidate_count`, `render_preview_size`) and `max_video_seconds` follow the same precedence. Phase 14 adds masked key reads (`configured` + source only), a validated write that keeps an empty secret and clears only listed keys without copying `.env` secrets into the file, and a non-persisted connection test (`config/checks.py`) that runs one minimal LLM completion and reports transcription readiness. Invalid values return `422 invalid_settings`; malformed bodies remain `422 invalid_request`.
-- **Single run and chat persistence:** one active video and one chat. `ChatStore` wraps Agno's native `JsonDb` at `data/chat/` with the fixed session `kairo`. The team is rebuilt per chat request with that db/session. Clear calls `delete_session` and then clears the derived artifacts; the core workspace does not delete the chat store. `JsonDb` ships with Agno 3.1.12 and needs no additional dependency.
+- **Single run and chat persistence:** one active video and one chat. `ChatStore` wraps Agno's native `JsonDb` at `data/chat/` with the fixed session `kairo`. The team is rebuilt per chat request with that db/session. `ChatStore.history()` keeps only team-level runs (Agno also stores a member run with the same input/reply) and orders them chronologically, so each turn appears once. Clear calls `delete_session` and then clears the derived artifacts; the core workspace does not delete the chat store. `data/chat/started` is a marker owned by the workspace: `start_chat()` writes it after clearing the derived artifacts, and Clear/force/reset remove it, so `GET /api/state` can report `chat.started` and the tab can restore the right mode after a reload. `JsonDb` ships with Agno 3.1.12 and needs no additional dependency.
+- **Chat tab (Phase 15, revised):** two modes. The start screen centers a dropzone and the **Use Video and Transcript Stored** action; choosing or dropping a video opens an inline confirmation, then the tab uploads (replacing with confirmation), transcribes, and calls `POST /api/chat/start`. The active conversation shows markdown assistant replies with an avatar, right-aligned user bubbles, and a rounded composer with an embedded send arrow. Clear is enabled only while `chat.started`, confirms, and returns to the start screen. Re-transcription (`force=true`) and the retry after a failed transcription live on the start screen and restart the chat.
 - Cloud deployment, multi-user support, authentication, distributed queues, and scale architecture are out of scope.
 
 ## Agent Frameworks and Providers
@@ -139,6 +142,7 @@ Clear semantics:
 - `ruff` for Python linting.
 - Vitest + React Testing Library with jsdom for front-end component/interaction tests; consider browser end-to-end tests when the user flow is implemented.
 - `httpx` as a development dependency for testing FastAPI endpoints.
+- `Vitest` + React Testing Library cover the shell, Settings, and Chat flows with `fetch` stubs, including the forced re-transcription confirmation and Clear.
 - The main path (upload → transcribe → chat → preview → final) is covered with fakes/doubles in Phase 13 (API) and Phase 17 (end-to-end).
 
 ## Local Runtime
