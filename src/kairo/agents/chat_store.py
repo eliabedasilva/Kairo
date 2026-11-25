@@ -33,13 +33,22 @@ class ChatStore:
         self.db = JsonDb(db_path=str(self.db_path))
 
     def history(self) -> list[dict]:
-        """Return normalized user/assistant messages from the persisted session."""
+        """Return normalized user/assistant messages from the persisted session.
+
+        Agno stores one run for the team and one for the member that answered.
+        Both carry the same input and reply, so only team-level runs are kept.
+        """
         session = self.db.get_session(self.session_id, session_type=SessionType.TEAM)
         if session is None:
             return []
 
+        runs = list(session.runs or [])
+        team_runs = [run for run in runs if getattr(run, "team_id", None)]
+        selected = team_runs or runs
+        selected.sort(key=lambda run: getattr(run, "created_at", 0) or 0)
+
         messages: list[dict] = []
-        for run in session.runs or []:
+        for run in selected:
             created_at = getattr(run, "created_at", None)
             user_input = getattr(getattr(run, "input", None), "input_content", None)
             user_text = _content(user_input)
