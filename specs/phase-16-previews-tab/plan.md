@@ -103,6 +103,12 @@ Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_inpu
 - Manual run on a temporary data root with the real `current.mp4` and a six-panel fixture cut: `GET /api/render` returned `no_preview`, preview generation wrote six candidates per panel, `PUT .../selection` selected candidate 2 and cleared `output`, `POST .../render` returned `rendered`, the PNG was served inline and as `attachment; filename="C1.png"`, and a missing candidate returned `404 missing_candidate`.
 - The rendered 1080x1620 image was visually checked: seamless 2x3 grid, verbatim captions, and faces framed as expected.
 
+## Follow-up (2026-11-25) — Regenerate previews
+
+- Added a confirmed **Regenerate previews** action to the ready state. It uses the current `render_candidate_count` from Settings, resets the frame choices to the best candidate, and invalidates the final outputs; no backend route change.
+- Raised the candidate limit from 7 to 10 in `render/frames.py`, `config/settings.py`, and the Settings tab validation.
+- Validation: `poetry run pytest -q` → **226 passed**; `ruff` clean; `npm test --prefix frontend` → **40 passed**; `npm run build --prefix frontend` clean.
+
 ## Out of scope
 - Free-form timestamps, advanced editor, new caption styles, and layout changes.
 - SSE/streaming progress and the Phase 17 cross-tab loading/error polish.

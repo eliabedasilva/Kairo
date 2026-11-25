@@ -128,6 +128,64 @@ describe("PreviewsTab", () => {
     ).toHaveLength(1);
   });
 
+  it("regenerates previews after confirmation", async () => {
+    const fetchMock = stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(readyRenderState);
+      }
+      if (url === "/api/render/previews" && method === "POST") {
+        return jsonResponse(readyRenderState);
+      }
+      return undefined;
+    });
+
+    render(<PreviewsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Regenerate previews" }),
+    );
+
+    const dialog = screen.getByRole("dialog", {
+      name: "Regenerate previews?",
+    });
+    expect(
+      within(dialog).getByText(/replaces every candidate frame/),
+    ).toBeTruthy();
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Regenerate previews" }),
+    );
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === "/api/render/previews",
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("does not regenerate previews when the dialog is cancelled", async () => {
+    const fetchMock = stubFetch(baseResponder(readyRenderState));
+
+    render(<PreviewsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Regenerate previews" }),
+    );
+
+    const dialog = screen.getByRole("dialog", {
+      name: "Regenerate previews?",
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === "/api/render/previews",
+      ),
+    ).toHaveLength(0);
+  });
+
   it("switches candidates with the arrows and persists each click", async () => {
     let current = readyRenderState;
     const fetchMock = stubFetch((url, init) => {

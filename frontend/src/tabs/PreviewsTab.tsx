@@ -12,6 +12,7 @@ import {
   type RenderPanel,
   type RenderState,
 } from "../api";
+import ConfirmDialog from "../components/ConfirmDialog";
 
 const STATUS_LABELS: Record<RenderCutStatus, string> = {
   incomplete: "Panels incomplete",
@@ -69,6 +70,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [generating, setGenerating] = useState<Set<string>>(new Set());
   const [generationErrors, setGenerationErrors] = useState<
     Record<string, string>
@@ -130,15 +132,23 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     // Reload after a global Clear.
   }, [refreshVersion]);
 
-  async function handleGeneratePreviews() {
+  async function handleGeneratePreviews(): Promise<boolean> {
     setPreviewBusy(true);
     setActionError(null);
     try {
       applyState(await generatePreviews(), true);
+      return true;
     } catch (error) {
       setActionError(errorText(error));
+      return false;
     } finally {
       setPreviewBusy(false);
+    }
+  }
+
+  async function handleRegenerate() {
+    if (await handleGeneratePreviews()) {
+      setConfirmRegenerate(false);
     }
   }
 
@@ -275,7 +285,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
         </div>
       )}
 
-      {actionError && (
+      {actionError && !confirmRegenerate && (
         <p className="banner banner--error" role="alert">
           {actionError}
         </p>
@@ -522,6 +532,22 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                       >
                         {isGenerating ? "Generating images…" : "Generate images"}
                       </button>
+                      {!previewsStale && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            setActionError(null);
+                            setConfirmRegenerate(true);
+                          }}
+                          disabled={
+                            previewBusy || isGenerating || !canGeneratePreviews
+                          }
+                          title="Uses Candidate frames per panel from Settings."
+                        >
+                          Regenerate previews
+                        </button>
+                      )}
                       {downloadHref && (
                         <a
                           className="previews-download"
@@ -546,6 +572,29 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
             </div>
           </div>
         </>
+      )}
+
+      {confirmRegenerate && (
+        <ConfirmDialog
+          title="Regenerate previews?"
+          confirmLabel="Regenerate previews"
+          busyLabel="Regenerating…"
+          busy={previewBusy}
+          error={actionError}
+          onCancel={() => {
+            if (!previewBusy) {
+              setConfirmRegenerate(false);
+            }
+          }}
+          onConfirm={() => void handleRegenerate()}
+        >
+          <p>
+            This replaces every candidate frame, resets each panel to the
+            best-scoring frame, and invalidates the final images. To change the
+            number of frames, update <strong>Candidate frames per panel</strong>{" "}
+            in Settings first. The video and transcript are kept.
+          </p>
+        </ConfirmDialog>
       )}
     </section>
   );
