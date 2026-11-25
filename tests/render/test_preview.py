@@ -244,14 +244,18 @@ def test_set_selection_updates_and_persists(workspace, monkeypatch):
     )
     render_path = render_path_for()
     target = artifact[0]["panels"][1]["candidates"][2]
+    artifact[0]["output"] = "data/outputs/C1.png"
+    preview_mod.save_render_file(render_path, artifact)
 
     updated = set_selection(render_path, "C1", 2, 2)
     panel = next(p for p in updated[0]["panels"] if p["panel_index"] == 2)
 
     assert panel["selected"] == 2
     assert panel["selected_timestamp"] == target["timestamp"]
+    assert updated[0]["output"] is None
     reloaded = load_render_file(render_path)
     assert reloaded[0]["panels"][1]["selected"] == 2
+    assert reloaded[0]["output"] is None
 
     with pytest.raises(ValueError, match="unknown cut_id"):
         set_selection(render_path, "C9", 1, 0)

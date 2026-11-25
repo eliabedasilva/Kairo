@@ -66,7 +66,7 @@ Read model shape (compact):
 }
 ```
 
-Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_preview|previews_outdated|missing_output|busy`, `404 unknown_cut|unknown_panel`, `422 invalid_candidate|invalid_panels`.
+Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_input|missing_preview|previews_outdated|missing_output|busy|invalid_run`, `404 unknown_cut|unknown_panel|missing_candidate`, `422 invalid_candidate|invalid_panels|invalid_preview|invalid_download`.
 
 ## UI
 - **Empty state:** no `panels.json` → point to the Chat tab; missing video/transcript → explain the prerequisite.
@@ -78,7 +78,7 @@ Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_prev
 ## Tasks
 - [x] 1. **Design & contracts (owner-guided)** — record the decisions above.
 - [x] 2. **Read model and path helpers** — add the render read model (join `panels.json` + `render.json`, statuses, URLs, outdated by `mtime`), `RunPaths.preview_image(...)`, and API schemas; cover with unit tests. Touches: `src/kairo/run/paths.py`, `src/kairo/api/`, `tests/api/`, `tests/run/`.
-- [ ] 3. **Render routes** — preview generation, selection, per-cut final render, media, single download, and ZIP; stable errors and `mutation_lock`; clear `output` in `set_selection`; tests with fake preview/render functions and tiny PNG fixtures (no video, model, or provider). Touches: `src/kairo/api/routes/render.py`, `src/kairo/api/app.py`, `src/kairo/render/preview.py`, `tests/api/`, `tests/render/`.
+- [x] 3. **Render routes** — preview generation, selection, per-cut final render, media, single download, and ZIP; stable errors and `mutation_lock`; clear `output` in `set_selection`; tests with fake preview/render functions and tiny PNG fixtures (no video, model, or provider). Touches: `src/kairo/api/routes/render.py`, `src/kairo/api/app.py`, `src/kairo/render/preview.py`, `tests/api/`, `tests/render/`.
 - [ ] 4. **Front-end API client** — types and fetch helpers for the render read model and actions. Touches: `frontend/src/api.ts`.
 - [ ] 5. **Previews tab** — cut list, 2x3 grid, arrows and counter, caption overlay, preview/generate/download flow, per-cut statuses, outdated/incomplete/empty states; component tests with `fetch` stubs. Touches: `frontend/src/tabs/PreviewsTab.tsx`, `frontend/src/tabs/PreviewsTab.test.tsx`, `frontend/src/app.css`.
 - [ ] 6. **Validation and close** — run both suites, exercise the flow locally with a fixture/real run, update `tech-stack.md` and `roadmap.md`, and record the result here.

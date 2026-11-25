@@ -118,7 +118,7 @@ class RenderStateResponse(BaseModel):
 class SelectionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    candidate_index: int = Field(ge=0)
+    candidate_index: int
 
 
 class ErrorInfo(BaseModel):
