@@ -177,7 +177,9 @@ export default function App() {
             onStartedChange={setChatStarted}
           />
         )}
-        {activeTab === "previews" && <PreviewsTab />}
+        {activeTab === "previews" && (
+          <PreviewsTab refreshVersion={refreshVersion} />
+        )}
         {activeTab === "settings" && <SettingsTab />}
       </main>
 

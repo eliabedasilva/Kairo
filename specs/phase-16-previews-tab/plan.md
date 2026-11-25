@@ -80,7 +80,7 @@ Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_inpu
 - [x] 2. **Read model and path helpers** — add the render read model (join `panels.json` + `render.json`, statuses, URLs, outdated by `mtime`), `RunPaths.preview_image(...)`, and API schemas; cover with unit tests. Touches: `src/kairo/run/paths.py`, `src/kairo/api/`, `tests/api/`, `tests/run/`.
 - [x] 3. **Render routes** — preview generation, selection, per-cut final render, media, single download, and ZIP; stable errors and `mutation_lock`; clear `output` in `set_selection`; tests with fake preview/render functions and tiny PNG fixtures (no video, model, or provider). Touches: `src/kairo/api/routes/render.py`, `src/kairo/api/app.py`, `src/kairo/render/preview.py`, `tests/api/`, `tests/render/`.
 - [x] 4. **Front-end API client** — types and fetch helpers for the render read model and actions. Touches: `frontend/src/api.ts`.
-- [ ] 5. **Previews tab** — cut list, 2x3 grid, arrows and counter, caption overlay, preview/generate/download flow, per-cut statuses, outdated/incomplete/empty states; component tests with `fetch` stubs. Touches: `frontend/src/tabs/PreviewsTab.tsx`, `frontend/src/tabs/PreviewsTab.test.tsx`, `frontend/src/app.css`.
+- [x] 5. **Previews tab** — cut list, 2x3 grid, arrows and counter, caption overlay, preview/generate/download flow, per-cut statuses, outdated/incomplete/empty states; component tests with `fetch` stubs. Touches: `frontend/src/tabs/PreviewsTab.tsx`, `frontend/src/tabs/PreviewsTab.test.tsx`, `frontend/src/app.css`.
 - [ ] 6. **Validation and close** — run both suites, exercise the flow locally with a fixture/real run, update `tech-stack.md` and `roadmap.md`, and record the result here.
 
 ## Validate
