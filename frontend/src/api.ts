@@ -76,6 +76,48 @@ export interface RunState {
   chat: { path: string; exists: boolean; started: boolean };
 }
 
+export type RenderCutStatus =
+  | "no_preview"
+  | "ready"
+  | "rendered"
+  | "incomplete";
+
+export interface RenderCandidate {
+  index: number;
+  timestamp: number;
+  score: number;
+  image: string;
+}
+
+export interface RenderPanel {
+  panel_index: number;
+  text: string;
+  start: number;
+  end: number;
+  selected: number | null;
+  candidates: RenderCandidate[];
+}
+
+export interface RenderCut {
+  cut_id: string;
+  title: string;
+  start: number | null;
+  end: number | null;
+  status: RenderCutStatus;
+  detail: string | null;
+  output: string | null;
+  download: string | null;
+  panels: RenderPanel[];
+}
+
+export interface RenderState {
+  previews: { exists: boolean; outdated: boolean };
+  panels: { exists: boolean };
+  video: { exists: boolean };
+  transcript: { exists: boolean };
+  cuts: RenderCut[];
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -216,4 +258,35 @@ export function sendChat(message: string): Promise<ChatTurnResponse> {
 
 export function clearChat(): Promise<ClearResponse> {
   return request<ClearResponse>("/api/clear", { method: "POST" });
+}
+
+export function getRenderState(): Promise<RenderState> {
+  return request<RenderState>("/api/render");
+}
+
+export function generatePreviews(): Promise<RenderState> {
+  return request<RenderState>("/api/render/previews", { method: "POST" });
+}
+
+export function selectCandidate(
+  cutId: string,
+  panelIndex: number,
+  candidateIndex: number,
+): Promise<RenderState> {
+  return request<RenderState>(
+    `/api/render/cuts/${encodeURIComponent(cutId)}/panels/${panelIndex}/selection`,
+    jsonInit("PUT", { candidate_index: candidateIndex }),
+  );
+}
+
+export function renderCut(cutId: string): Promise<RenderState> {
+  return request<RenderState>(
+    `/api/render/cuts/${encodeURIComponent(cutId)}/render`,
+    { method: "POST" },
+  );
+}
+
+export function renderDownloadUrl(cutIds: string[]): string {
+  const ids = cutIds.map((id) => encodeURIComponent(id)).join(",");
+  return `/api/render/download?cut_ids=${ids}`;
 }
