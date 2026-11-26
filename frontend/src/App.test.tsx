@@ -89,9 +89,7 @@ describe("App", () => {
 
     expect(screen.getByRole("heading", { name: "Previews" })).toBeTruthy();
     expect(
-      await screen.findByText(
-        /Confirm the cuts in the Chat tab before generating previews/,
-      ),
+      await screen.findByText("Upload a video in the Chat tab first."),
     ).toBeTruthy();
   });
 

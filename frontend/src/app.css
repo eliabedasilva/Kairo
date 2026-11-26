@@ -1093,6 +1093,22 @@ select:focus-visible {
   accent-color: var(--accent);
 }
 
+.previews-cut-main {
+  display: grid;
+  flex: 1;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.previews-cut-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0 0.2rem;
+}
+
 .tab-panel .previews-cut-button {
   display: grid;
   flex: 1;
@@ -1302,16 +1318,23 @@ select:focus-visible {
   gap: 0.6rem;
 }
 
-.tab-panel a.previews-download {
+.tab-panel .previews-download {
   padding: 0.6rem 1.1rem;
   border: 1px solid var(--border-strong);
   border-radius: 0.5rem;
+  background: transparent;
   color: var(--text);
   text-decoration: none;
+  cursor: pointer;
 }
 
-.tab-panel a.previews-download:hover {
+.tab-panel .previews-download:hover:not(:disabled) {
   background: var(--surface-hover);
+}
+
+.tab-panel .previews-download:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .previews-actions .field-hint {

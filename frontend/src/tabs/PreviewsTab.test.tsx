@@ -20,7 +20,24 @@ import PreviewsTab from "./PreviewsTab";
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Reflect.deleteProperty(URL, "createObjectURL");
+  Reflect.deleteProperty(URL, "revokeObjectURL");
 });
+
+function stubBrowserDownload() {
+  Object.defineProperty(URL, "createObjectURL", {
+    value: vi.fn(() => "blob:kairo"),
+    configurable: true,
+  });
+  Object.defineProperty(URL, "revokeObjectURL", {
+    value: vi.fn(),
+    configurable: true,
+  });
+  return vi
+    .spyOn(HTMLAnchorElement.prototype, "click")
+    .mockImplementation(() => {});
+}
 
 type Responder = (
   url: string,
@@ -92,15 +109,57 @@ const noPreviewState: RenderState = {
 };
 
 describe("PreviewsTab", () => {
-  it("points to the Chat tab when there are no confirmed panels", async () => {
+  it("explains the missing prerequisite in order", async () => {
     stubFetch(baseResponder(emptyRenderState));
 
     render(<PreviewsTab />);
 
     expect(
+      await screen.findByText("Upload a video in the Chat tab first."),
+    ).toBeTruthy();
+
+    cleanup();
+    stubFetch(
+      baseResponder({
+        ...emptyRenderState,
+        video: { exists: true },
+      }),
+    );
+    render(<PreviewsTab />);
+    expect(
+      await screen.findByText("Transcribe the video in the Chat tab first."),
+    ).toBeTruthy();
+
+    cleanup();
+    stubFetch(
+      baseResponder({
+        ...emptyRenderState,
+        video: { exists: true },
+        transcript: { exists: true },
+      }),
+    );
+    render(<PreviewsTab />);
+    expect(
       await screen.findByText(
-        /Confirm the cuts in the Chat tab before generating previews/,
+        "Confirm the cuts and panels in the Chat tab first.",
       ),
+    ).toBeTruthy();
+  });
+
+  it("points to the Chat tab when there are no confirmed panels", async () => {
+    stubFetch(
+      baseResponder({
+        ...emptyRenderState,
+        video: { exists: true },
+        transcript: { exists: true },
+        panels: { exists: true },
+      }),
+    );
+
+    render(<PreviewsTab />);
+
+    expect(
+      await screen.findByText(/No cuts are confirmed yet/),
     ).toBeTruthy();
   });
 
@@ -123,6 +182,9 @@ describe("PreviewsTab", () => {
 
     expect(await screen.findByText("line 1")).toBeTruthy();
     expect(screen.getAllByAltText(/panel 1, frame 1/)).toHaveLength(1);
+    expect(
+      screen.getByText("Previews ready: 1 cut, 18 candidate frames."),
+    ).toBeTruthy();
     expect(
       fetchMock.mock.calls.filter(([url]) => String(url) === "/api/render/previews"),
     ).toHaveLength(1);
@@ -260,7 +322,7 @@ describe("PreviewsTab", () => {
       cuts: [makeRenderCut("C1"), makeRenderCut("C2")],
     };
     const renders: string[] = [];
-    stubFetch((url, init) => {
+    const fetchMock = stubFetch((url, init) => {
       const method = init?.method ?? "GET";
       if (url === "/api/render" && method === "GET") {
         return jsonResponse(current);
@@ -272,25 +334,43 @@ describe("PreviewsTab", () => {
         current = markRendered(current, cutId);
         return jsonResponse(current);
       }
+      if (url === "/api/render/download?cut_ids=C1,C2") {
+        return {
+          ok: true,
+          headers: {
+            get: () => 'attachment; filename="kairo-previews.zip"',
+          },
+          blob: async () => new Blob(["zip"]),
+        } as unknown as Response;
+      }
       return undefined;
     });
+    const click = stubBrowserDownload();
 
     render(<PreviewsTab />);
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate images" }),
     );
 
-    const download = await screen.findByRole("link", {
+    const download = await screen.findByRole("button", {
       name: "Download 2 images (.zip)",
     });
     expect(renders).toEqual(["C1", "C2"]);
-    expect(download.getAttribute("href")).toBe(
-      "/api/render/download?cut_ids=C1,C2",
-    );
-    expect(download.getAttribute("download")).toBe("kairo-previews.zip");
     expect(
       within(screen.getByLabelText("Confirmed cuts")).getAllByText("Generated"),
     ).toHaveLength(2);
+
+    fireEvent.click(download);
+
+    expect(
+      await screen.findByText("Downloaded kairo-previews.zip."),
+    ).toBeTruthy();
+    expect(click).toHaveBeenCalledOnce();
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url]) => String(url) === "/api/render/download?cut_ids=C1,C2",
+      ),
+    ).toHaveLength(1);
   });
 
   it("only generates checked cuts and downloads a single PNG", async () => {
@@ -311,8 +391,16 @@ describe("PreviewsTab", () => {
         current = markRendered(current, cutId);
         return jsonResponse(current);
       }
+      if (url === "/api/render/download?cut_ids=C1") {
+        return {
+          ok: true,
+          headers: { get: () => 'attachment; filename="C1.png"' },
+          blob: async () => new Blob(["png"]),
+        } as unknown as Response;
+      }
       return undefined;
     });
+    stubBrowserDownload();
 
     render(<PreviewsTab />);
     fireEvent.click(
@@ -320,14 +408,13 @@ describe("PreviewsTab", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Generate images" }));
 
-    const download = await screen.findByRole("link", {
+    const download = await screen.findByRole("button", {
       name: "Download image",
     });
     expect(renders).toEqual(["C1"]);
-    expect(download.getAttribute("href")).toBe(
-      "/api/render/download?cut_ids=C1",
-    );
-    expect(download.getAttribute("download")).toBe("C1.png");
+
+    fireEvent.click(download);
+    expect(await screen.findByText("Downloaded C1.png.")).toBeTruthy();
   });
 
   it("blocks generation when the previews are outdated", async () => {
@@ -432,5 +519,126 @@ describe("PreviewsTab", () => {
       expect(within(cuts).getByText("Render failed.")).toBeTruthy();
     });
     expect(within(cuts).getByText("Failed")).toBeTruthy();
+  });
+
+  it("shows a preview generation error with a retry action", async () => {
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(noPreviewState);
+      }
+      if (url === "/api/render/previews" && method === "POST") {
+        return jsonResponse(
+          {
+            error: {
+              code: "invalid_panels",
+              message: "The confirmed panels are invalid.",
+            },
+          },
+          false,
+        );
+      }
+      return undefined;
+    });
+
+    render(<PreviewsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Generate previews" }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The confirmed panels are invalid.");
+    expect(
+      within(alert).getByRole("button", { name: "Generate previews" }),
+    ).toBeTruthy();
+  });
+
+  it("reports partial generation and retries only the failed cut", async () => {
+    let current: RenderState = {
+      ...readyRenderState,
+      cuts: [makeRenderCut("C1"), makeRenderCut("C2")],
+    };
+    let c2Attempts = 0;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(current);
+      }
+      const match = url.match(/^\/api\/render\/cuts\/([^/]+)\/render$/);
+      if (match && method === "POST") {
+        const cutId = decodeURIComponent(match[1]);
+        if (cutId === "C2" && c2Attempts++ === 0) {
+          return jsonResponse(
+            { error: { code: "internal_error", message: "Render failed." } },
+            false,
+          );
+        }
+        current = markRendered(current, cutId);
+        return jsonResponse(current);
+      }
+      return undefined;
+    });
+
+    render(<PreviewsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Generate images" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Generated 1 of 2 images. 1 cut failed; use Retry in the cut list.",
+      ),
+    ).toBeTruthy();
+
+    const cuts = screen.getByLabelText("Confirmed cuts");
+    fireEvent.click(within(cuts).getByRole("button", { name: "Retry" }));
+
+    expect(
+      await screen.findByText("Generated 1 of 1 image."),
+    ).toBeTruthy();
+    expect(within(cuts).getAllByText("Generated")).toHaveLength(2);
+  });
+
+  it("shows a download error instead of opening the file", async () => {
+    const click = stubBrowserDownload();
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(markRendered(readyRenderState, "C1"));
+      }
+      if (url === "/api/render/download?cut_ids=C1") {
+        return jsonResponse(
+          {
+            error: {
+              code: "missing_output",
+              message: "Generate the final image first.",
+            },
+          },
+          false,
+        );
+      }
+      return undefined;
+    });
+
+    render(<PreviewsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download image" }),
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "Generate the final image first.",
+    );
+    expect(click).not.toHaveBeenCalled();
+  });
+
+  it("replaces a broken candidate image with a placeholder", async () => {
+    stubFetch(baseResponder(readyRenderState));
+
+    render(<PreviewsTab />);
+    const image = await screen.findByAltText("C1 panel 1, frame 1");
+
+    fireEvent.error(image);
+
+    expect(await screen.findByText("Frame unavailable")).toBeTruthy();
   });
 });

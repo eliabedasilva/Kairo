@@ -2,10 +2,10 @@ import { useEffect, useState } from "react";
 
 import {
   errorText,
+  downloadRender,
   generatePreviews,
   getRenderState,
   renderCut,
-  renderDownloadUrl,
   selectCandidate,
   type RenderCut,
   type RenderCutStatus,
@@ -13,6 +13,7 @@ import {
   type RenderState,
 } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
+import StatusMessage from "../components/StatusMessage";
 
 const STATUS_LABELS: Record<RenderCutStatus, string> = {
   incomplete: "Panels incomplete",
@@ -25,8 +26,18 @@ interface PreviewsTabProps {
   refreshVersion?: number;
 }
 
+interface GenerationSummary {
+  ok: number;
+  failed: number;
+  total: number;
+}
+
 function selectionKey(cutId: string, panelIndex: number): string {
   return `${cutId}:${panelIndex}`;
+}
+
+function count(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 function cutDuration(cut: RenderCut): string {
@@ -64,13 +75,43 @@ function statusLabel(
   return STATUS_LABELS[cut.status];
 }
 
+function missingPrerequisite(state: RenderState): string | null {
+  if (!state.video.exists) {
+    return "Upload a video in the Chat tab first.";
+  }
+  if (!state.transcript.exists) {
+    return "Transcribe the video in the Chat tab first.";
+  }
+  if (!state.panels.exists) {
+    return "Confirm the cuts and panels in the Chat tab first.";
+  }
+  return null;
+}
+
+function summaryText(summary: GenerationSummary): string {
+  if (summary.failed === 0) {
+    return `Generated ${summary.ok} of ${summary.total} ${summary.total === 1 ? "image" : "images"}.`;
+  }
+  if (summary.ok === 0) {
+    return `No images were generated. ${count(summary.failed, "cut failed", "cuts failed")}; use Retry in the cut list.`;
+  }
+  return `Generated ${summary.ok} of ${summary.total} images. ${count(summary.failed, "cut failed", "cuts failed")}; use Retry in the cut list.`;
+}
+
 export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   const [state, setState] = useState<RenderState | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [generationSummary, setGenerationSummary] =
+    useState<GenerationSummary | null>(null);
   const [generating, setGenerating] = useState<Set<string>>(new Set());
   const [generationErrors, setGenerationErrors] = useState<
     Record<string, string>
@@ -78,6 +119,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   const [selectionBusy, setSelectionBusy] = useState<string | null>(null);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [activeCutId, setActiveCutId] = useState<string | null>(null);
+  const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
 
   function applyState(next: RenderState, resetChecks = false) {
     setState(next);
@@ -134,12 +176,28 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
 
   async function handleGeneratePreviews(): Promise<boolean> {
     setPreviewBusy(true);
-    setActionError(null);
+    setPreviewError(null);
+    setNotice(null);
+    setSelectionError(null);
+    setGenerationSummary(null);
     try {
-      applyState(await generatePreviews(), true);
+      const next = await generatePreviews();
+      applyState(next, true);
+      const frames = next.cuts.reduce(
+        (total, cut) =>
+          total +
+          cut.panels.reduce(
+            (panelTotal, panel) => panelTotal + panel.candidates.length,
+            0,
+          ),
+        0,
+      );
+      setNotice(
+        `Previews ready: ${count(next.cuts.length, "cut", "cuts")}, ${count(frames, "candidate frame", "candidate frames")}.`,
+      );
       return true;
     } catch (error) {
-      setActionError(errorText(error));
+      setPreviewError(errorText(error));
       return false;
     } finally {
       setPreviewBusy(false);
@@ -150,6 +208,47 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     if (await handleGeneratePreviews()) {
       setConfirmRegenerate(false);
     }
+  }
+
+  async function generateCuts(targets: RenderCut[]) {
+    if (!targets.length) {
+      return;
+    }
+    setSelectionError(null);
+    setDownloadError(null);
+    setDownloadNotice(null);
+    setGenerationSummary(null);
+    setGenerating(new Set(targets.map((cut) => cut.cut_id)));
+
+    let ok = 0;
+    let failed = 0;
+    for (const cut of targets) {
+      try {
+        applyState(await renderCut(cut.cut_id));
+        ok += 1;
+        setGenerationErrors((previous) => {
+          if (!previous[cut.cut_id]) {
+            return previous;
+          }
+          const next = { ...previous };
+          delete next[cut.cut_id];
+          return next;
+        });
+      } catch (error) {
+        failed += 1;
+        setGenerationErrors((previous) => ({
+          ...previous,
+          [cut.cut_id]: errorText(error),
+        }));
+      } finally {
+        setGenerating((previous) => {
+          const next = new Set(previous);
+          next.delete(cut.cut_id);
+          return next;
+        });
+      }
+    }
+    setGenerationSummary({ ok, failed, total: targets.length });
   }
 
   async function handleShift(
@@ -165,13 +264,15 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
       (current + delta + panel.candidates.length) % panel.candidates.length;
     const key = selectionKey(cut.cut_id, panel.panel_index);
     setSelectionBusy(key);
-    setActionError(null);
+    setSelectionError(null);
+    setGenerationSummary(null);
+    setDownloadNotice(null);
     try {
       applyState(
         await selectCandidate(cut.cut_id, panel.panel_index, next),
       );
     } catch (error) {
-      setActionError(errorText(error));
+      setSelectionError(errorText(error));
     } finally {
       setSelectionBusy(null);
     }
@@ -185,41 +286,43 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
       (cut) => checked[cut.cut_id] && cut.status !== "incomplete",
     );
     if (!targets.length) {
-      setActionError("Select at least one cut to generate.");
+      setSelectionError("Select at least one cut to generate.");
       return;
     }
+    await generateCuts(targets);
+  }
 
-    setActionError(null);
-    setGenerationErrors({});
-    setGenerating(new Set(targets.map((cut) => cut.cut_id)));
-
-    for (const cut of targets) {
-      try {
-        applyState(await renderCut(cut.cut_id));
-        setGenerationErrors((previous) => {
-          if (!previous[cut.cut_id]) {
-            return previous;
-          }
-          const next = { ...previous };
-          delete next[cut.cut_id];
-          return next;
-        });
-      } catch (error) {
-        setGenerationErrors((previous) => ({
-          ...previous,
-          [cut.cut_id]: errorText(error),
-        }));
-      } finally {
-        setGenerating((previous) => {
-          const next = new Set(previous);
-          next.delete(cut.cut_id);
-          return next;
-        });
-      }
+  async function handleDownload() {
+    const ids = renderedChecked.map((cut) => cut.cut_id);
+    if (!ids.length) {
+      return;
+    }
+    setDownloading(true);
+    setDownloadError(null);
+    setDownloadNotice(null);
+    try {
+      const filename = await downloadRender(ids);
+      setDownloadNotice(`Downloaded ${filename}.`);
+    } catch (error) {
+      setDownloadError(errorText(error));
+    } finally {
+      setDownloading(false);
     }
   }
 
+  function markImageFailed(src: string) {
+    setFailedImages((previous) => {
+      if (previous.has(src)) {
+        return previous;
+      }
+      const next = new Set(previous);
+      next.add(src);
+      return next;
+    });
+  }
+
   const cuts = state?.cuts ?? [];
+  const prerequisite = state ? missingPrerequisite(state) : null;
   const activeCut =
     cuts.find((cut) => cut.cut_id === activeCutId) ?? cuts[0] ?? null;
   const checkedCuts = cuts.filter(
@@ -241,29 +344,17 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
       state.transcript.exists &&
       !hasIncomplete,
   );
-  const missingPrerequisite = state
-    ? !state.video.exists
-      ? "Upload and transcribe a video in the Chat tab first."
-      : !state.transcript.exists
-        ? "Transcribe the video in the Chat tab first."
-        : null
-    : null;
-  const downloadHref = renderedChecked.length
-    ? renderDownloadUrl(renderedChecked.map((cut) => cut.cut_id))
-    : null;
-  const downloadName =
-    renderedChecked.length === 1
-      ? `${renderedChecked[0].cut_id}.png`
-      : "kairo-previews.zip";
   const downloadLabel =
     renderedChecked.length === 1
       ? "Download image"
       : `Download ${renderedChecked.length} images (.zip)`;
+  const busy = previewBusy || isGenerating || downloading;
 
   return (
     <section
       className="tab-panel previews-panel"
       aria-labelledby="previews-title"
+      aria-busy={loading || busy}
     >
       <div className="tab-heading">
         <h2 id="previews-title">Previews</h2>
@@ -273,64 +364,78 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
       </div>
 
       {loadError && (
-        <div className="banner banner--error" role="alert">
-          <p>{loadError}</p>
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => void load()}
-          >
-            Try again
-          </button>
-        </div>
+        <StatusMessage
+          tone="error"
+          action={{ label: "Try again", onClick: () => void load() }}
+        >
+          {loadError}
+        </StatusMessage>
       )}
 
-      {actionError && !confirmRegenerate && (
-        <p className="banner banner--error" role="alert">
-          {actionError}
-        </p>
+      {previewError && !confirmRegenerate && (
+        <StatusMessage
+          tone="error"
+          actions={
+            canGeneratePreviews && !previewBusy
+              ? [
+                  {
+                    label: "Generate previews",
+                    onClick: () => void handleGeneratePreviews(),
+                  },
+                ]
+              : undefined
+          }
+        >
+          {previewError}
+        </StatusMessage>
       )}
 
-      {loading && !state && <p className="empty-state">Loading previews…</p>}
-
-      {state && !state.panels.exists && (
-        <p className="empty-state">
-          Confirm the cuts in the Chat tab before generating previews.
-        </p>
+      {selectionError && (
+        <StatusMessage tone="error">{selectionError}</StatusMessage>
       )}
 
-      {state && state.panels.exists && cuts.length === 0 && (
+      {notice && <StatusMessage tone="success">{notice}</StatusMessage>}
+
+      {loading && !state && (
+        <StatusMessage tone="info">Loading previews…</StatusMessage>
+      )}
+
+      {state && prerequisite && (
+        <p className="empty-state">{prerequisite}</p>
+      )}
+
+      {state && !prerequisite && state.panels.exists && cuts.length === 0 && (
         <p className="empty-state">
           No cuts are confirmed yet. Confirm them in the Chat tab first.
         </p>
       )}
 
-      {state && state.panels.exists && cuts.length > 0 && !state.previews.exists && (
-        <div className="previews-cta">
-          <p>
-            The confirmed cuts are ready. Generate candidate frames for every
-            panel, then choose the frames you want.
-          </p>
-          {missingPrerequisite && (
-            <p className="field-hint">{missingPrerequisite}</p>
-          )}
-          {hasIncomplete && (
-            <p className="banner banner--error" role="alert">
-              One or more cuts have incomplete panels. Fix them in the Chat tab
-              before generating previews.
+      {state &&
+        !prerequisite &&
+        cuts.length > 0 &&
+        !state.previews.exists && (
+          <div className="previews-cta">
+            <p>
+              The confirmed cuts are ready. Generate candidate frames for every
+              panel, then choose the frames you want.
             </p>
-          )}
-          <button
-            type="button"
-            onClick={() => void handleGeneratePreviews()}
-            disabled={previewBusy || !canGeneratePreviews}
-          >
-            {previewBusy ? "Generating previews…" : "Generate previews"}
-          </button>
-        </div>
-      )}
+            {hasIncomplete && (
+              <p className="banner banner--error" role="alert">
+                One or more cuts have incomplete panels. Fix them in the Chat
+                tab before generating previews.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => void handleGeneratePreviews()}
+              disabled={previewBusy || !canGeneratePreviews}
+            >
+              {previewBusy ? "Generating previews…" : "Generate previews"}
+            </button>
+          </div>
+        )}
 
-      {state && state.previews.exists && (
+      {state && !prerequisite && state.previews.exists && (
         <>
           {previewsStale && (
             <div className="previews-banner">
@@ -386,30 +491,44 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                         }
                         aria-label={`Include ${cut.cut_id} in generation`}
                       />
-                      <button
-                        type="button"
-                        className="previews-cut-button"
-                        aria-pressed={activeCut?.cut_id === cut.cut_id}
-                        onClick={() => setActiveCutId(cut.cut_id)}
-                      >
-                        <span className="previews-cut-title">
-                          {cut.title || cut.cut_id}
-                        </span>
-                        <span className="previews-cut-meta">
-                          {cut.cut_id}
-                          {cutDuration(cut) ? ` · ${cutDuration(cut)}` : ""}
-                        </span>
-                        <span
-                          className={`previews-status previews-status--${tone}`}
+                      <div className="previews-cut-main">
+                        <button
+                          type="button"
+                          className="previews-cut-button"
+                          aria-pressed={activeCut?.cut_id === cut.cut_id}
+                          onClick={() => setActiveCutId(cut.cut_id)}
                         >
-                          {statusLabel(cut, generating, generationErrors)}
-                        </span>
-                        {generationErrors[cut.cut_id] && (
-                          <span className="previews-cut-error">
-                            {generationErrors[cut.cut_id]}
+                          <span className="previews-cut-title">
+                            {cut.title || cut.cut_id}
                           </span>
+                          <span className="previews-cut-meta">
+                            {cut.cut_id}
+                            {cutDuration(cut) ? ` · ${cutDuration(cut)}` : ""}
+                          </span>
+                          <span
+                            className={`previews-status previews-status--${tone}`}
+                          >
+                            {statusLabel(cut, generating, generationErrors)}
+                          </span>
+                        </button>
+                        {generationErrors[cut.cut_id] && (
+                          <div className="previews-cut-problem">
+                            <span className="previews-cut-error">
+                              {generationErrors[cut.cut_id]}
+                            </span>
+                            <button
+                              type="button"
+                              className="key-action"
+                              onClick={() => void generateCuts([cut])}
+                              disabled={
+                                isGenerating || previewBusy || previewsStale
+                              }
+                            >
+                              Retry
+                            </button>
+                          </div>
                         )}
-                      </button>
+                      </div>
                     </li>
                   );
                 })}
@@ -458,35 +577,42 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                       {activeCut.panels.map((panel) => {
                         const selected = panel.selected ?? 0;
                         const candidate = panel.candidates[selected];
-                        const busy =
+                        const panelBusy =
                           selectionBusy ===
                           selectionKey(activeCut.cut_id, panel.panel_index);
                         const canShift =
                           panel.candidates.length > 1 &&
-                          !busy &&
+                          !panelBusy &&
                           !previewsStale &&
                           !isGenerating &&
                           !previewBusy;
+                        const imageMissing = candidate
+                          ? failedImages.has(candidate.image)
+                          : false;
                         return (
                           <article
                             className="preview-card"
                             key={panel.panel_index}
+                            aria-busy={panelBusy}
                           >
-                            {candidate ? (
+                            {candidate && !imageMissing ? (
                               <img
                                 src={candidate.image}
                                 alt={`${activeCut.cut_id} panel ${panel.panel_index}, frame ${selected + 1}`}
                                 loading="lazy"
+                                onError={() => markImageFailed(candidate.image)}
                               />
                             ) : (
                               <div className="preview-placeholder">
-                                No frame
+                                {imageMissing ? "Frame unavailable" : "No frame"}
                               </div>
                             )}
                             <p className="preview-caption">{panel.text}</p>
                             {panel.candidates.length > 0 && (
                               <span className="preview-counter">
-                                {selected + 1}/{panel.candidates.length}
+                                {panelBusy
+                                  ? "Saving…"
+                                  : `${selected + 1}/${panel.candidates.length}`}
                               </span>
                             )}
                             <button
@@ -524,8 +650,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                         onClick={() => void handleGenerateImages()}
                         disabled={
                           !checkedCuts.length ||
-                          isGenerating ||
-                          previewBusy ||
+                          busy ||
                           previewsStale ||
                           hasIncomplete
                         }
@@ -537,25 +662,24 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                           type="button"
                           className="secondary"
                           onClick={() => {
-                            setActionError(null);
+                            setPreviewError(null);
                             setConfirmRegenerate(true);
                           }}
-                          disabled={
-                            previewBusy || isGenerating || !canGeneratePreviews
-                          }
+                          disabled={busy || !canGeneratePreviews}
                           title="Uses Candidate frames per panel from Settings."
                         >
                           Regenerate previews
                         </button>
                       )}
-                      {downloadHref && (
-                        <a
+                      {renderedChecked.length > 0 && (
+                        <button
+                          type="button"
                           className="previews-download"
-                          href={downloadHref}
-                          download={downloadName}
+                          onClick={() => void handleDownload()}
+                          disabled={busy || !renderedChecked.length}
                         >
-                          {downloadLabel}
-                        </a>
+                          {downloading ? "Preparing…" : downloadLabel}
+                        </button>
                       )}
                     </div>
                     <p className="field-hint">
@@ -565,6 +689,22 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                         : ""}
                     </p>
                   </div>
+
+                  {generationSummary && (
+                    <StatusMessage
+                      tone={generationSummary.failed > 0 ? "error" : "success"}
+                    >
+                      {summaryText(generationSummary)}
+                    </StatusMessage>
+                  )}
+
+                  {downloadNotice && (
+                    <StatusMessage tone="success">{downloadNotice}</StatusMessage>
+                  )}
+
+                  {downloadError && (
+                    <StatusMessage tone="error">{downloadError}</StatusMessage>
+                  )}
                 </>
               ) : (
                 <p className="empty-state">Select a cut to preview its panels.</p>
@@ -580,7 +720,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
           confirmLabel="Regenerate previews"
           busyLabel="Regenerating…"
           busy={previewBusy}
-          error={actionError}
+          error={previewError}
           onCancel={() => {
             if (!previewBusy) {
               setConfirmRegenerate(false);
