@@ -200,7 +200,7 @@ def test_previews_maps_invalid_panels_and_missing_inputs(api, monkeypatch):
 def test_selection_persists_and_invalidates_the_output(api):
     _write_panels(api)
     _write_render(api, [_render_cut(output="data/outputs/C1.png")])
-    _write_output(api, "C1")
+    output = _write_output(api, "C1")
 
     response = api.client.put(
         "/api/render/cuts/C1/panels/2/selection",
@@ -212,6 +212,7 @@ def test_selection_persists_and_invalidates_the_output(api):
     assert cut["status"] == "ready"
     assert cut["output"] is None
     assert cut["panels"][1]["selected"] == 2
+    assert not output.exists()
     saved = json.loads(api.paths.render.read_text(encoding="utf-8"))
     assert saved[0]["output"] is None
     assert saved[0]["panels"][1]["selected"] == 2

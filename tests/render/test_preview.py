@@ -245,6 +245,9 @@ def test_set_selection_updates_and_persists(workspace, monkeypatch):
     render_path = render_path_for()
     target = artifact[0]["panels"][1]["candidates"][2]
     artifact[0]["output"] = "data/outputs/C1.png"
+    output = render_path.parent / "C1.png"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"png")
     preview_mod.save_render_file(render_path, artifact)
 
     updated = set_selection(render_path, "C1", 2, 2)
@@ -265,6 +268,77 @@ def test_set_selection_updates_and_persists(workspace, monkeypatch):
         set_selection(render_path, "C1", 1, 5)
     with pytest.raises(ValueError, match="candidate_index must be between 0 and 4"):
         set_selection(render_path, "C1", 1, -1)
+
+
+def test_set_selection_removes_the_stale_final_image(workspace, monkeypatch):
+    _patch_frames(monkeypatch)
+    artifact = build_preview(
+        workspace["video"], workspace["transcript"], workspace["panels"], preview_size=120
+    )
+    render_path = render_path_for()
+    output = render_path.parent / "C1.png"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(b"png")
+    artifact[0]["output"] = "data/outputs/C1.png"
+    preview_mod.save_render_file(render_path, artifact)
+
+    updated = set_selection(render_path, "C1", 3, 1)
+
+    assert updated[0]["output"] is None
+    assert not output.exists()
+    # Selecting again without a recorded output is a no-op, not an error.
+    set_selection(render_path, "C1", 4, 1)
+    assert not output.exists()
+
+
+def test_set_selection_never_deletes_a_recorded_output_outside_the_artifact_dir(
+    workspace, monkeypatch
+):
+    _patch_frames(monkeypatch)
+    artifact = build_preview(
+        workspace["video"], workspace["transcript"], workspace["panels"], preview_size=120
+    )
+    render_path = render_path_for()
+    outside = workspace["root"] / "elsewhere" / "C1.png"
+    outside.parent.mkdir(parents=True, exist_ok=True)
+    outside.write_bytes(b"png")
+    artifact[0]["output"] = str(outside)
+    preview_mod.save_render_file(render_path, artifact)
+
+    set_selection(render_path, "C1", 2, 1)
+
+    assert outside.exists()
+
+
+def test_set_selection_survives_an_unremovable_stale_file(workspace, monkeypatch):
+    _patch_frames(monkeypatch)
+    artifact = build_preview(
+        workspace["video"], workspace["transcript"], workspace["panels"], preview_size=120
+    )
+    render_path = render_path_for()
+    blocked = render_path.parent / "C1.png"
+    blocked.mkdir(parents=True, exist_ok=True)
+    artifact[0]["output"] = "data/outputs/C1.png"
+    preview_mod.save_render_file(render_path, artifact)
+
+    updated = set_selection(render_path, "C1", 2, 1)
+
+    assert updated[0]["output"] is None
+    assert blocked.is_dir()
+
+
+def test_build_preview_rejects_unsafe_cut_ids(workspace, monkeypatch):
+    _patch_frames(monkeypatch)
+
+    for cut_id in ("../escape", "a/b", "..", ""):
+        _write_panels(workspace["panels"], cut_id=cut_id)
+        with pytest.raises(ValueError, match="invalid cut_id"):
+            build_preview(
+                workspace["video"],
+                workspace["transcript"],
+                workspace["panels"],
+                preview_size=120,
+            )
 
 
 def test_set_selection_requires_an_existing_render_file(tmp_path: Path):

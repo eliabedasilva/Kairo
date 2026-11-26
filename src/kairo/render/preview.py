@@ -9,6 +9,7 @@ Neither the panels file nor the transcripts are modified.
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -24,11 +25,27 @@ __all__ = [
     "set_selection",
 ]
 
+logger = logging.getLogger(__name__)
+
 PANELS_PER_CUT = 6
 MIN_PREVIEW_SIZE = 64
 
 _CUT_FIELDS = {"cut_id", "start_segment", "end_segment", "start", "end", "panels"}
 _PANEL_FIELDS = {"panel_index", "start", "end", "text"}
+_INVALID_PATH_CHARS = set('<>:"/\\|?*')
+
+
+def _clean_cut_id(cut_id: object) -> str:
+    """Return a cut id usable as one path segment."""
+    value = str(cut_id).strip()
+    if (
+        not value
+        or value in {".", ".."}
+        or value.endswith((" ", "."))
+        or any(char in _INVALID_PATH_CHARS or ord(char) < 32 for char in value)
+    ):
+        raise ValueError(f"invalid cut_id: {cut_id!r}")
+    return value
 
 
 def render_path_for(outputs_dir: str | Path | None = None) -> Path:
@@ -83,10 +100,11 @@ def _load_panels(path: Path) -> list[dict]:
     for index, cut in enumerate(raw):
         if not isinstance(cut, dict) or not _CUT_FIELDS.issubset(cut):
             raise ValueError(f"invalid cut at index {index}: missing {_CUT_FIELDS}")
-        cut_id = str(cut["cut_id"]).strip()
+        try:
+            cut_id = _clean_cut_id(cut["cut_id"])
+        except ValueError as exc:
+            raise ValueError(f"invalid cut at index {index}: {exc}") from exc
         panels = cut["panels"]
-        if not cut_id:
-            raise ValueError(f"invalid cut at index {index}: empty cut_id")
         if not isinstance(panels, list) or len(panels) != PANELS_PER_CUT:
             count = len(panels) if isinstance(panels, list) else "non-list"
             raise ValueError(f"cut {cut_id} must have {PANELS_PER_CUT} panels (got {count})")
@@ -219,6 +237,36 @@ def save_render_file(render_path: str | Path, artifact: list[dict]) -> None:
     _write_json(Path(render_path), artifact)
 
 
+def _stale_output_path(render_path: Path, cut: dict) -> Path | None:
+    """Locate the final PNG invalidated by a frame change.
+
+    Only a path directly inside the artifact's own directory is accepted, so a
+    stale or tampered artifact cannot delete files elsewhere. The recorded
+    `output` is preferred; otherwise the sibling `<cut_id>.png` is used.
+    """
+    render_dir = render_path.resolve().parent
+    recorded = cut.get("output")
+    if recorded:
+        candidate = Path(str(recorded))
+        if not candidate.is_absolute():
+            candidate = PROJECT_ROOT / candidate
+        resolved = candidate.resolve()
+        if resolved.parent == render_dir:
+            return resolved
+    try:
+        cut_id = _clean_cut_id(cut.get("cut_id"))
+    except ValueError:
+        return None
+    return render_dir / f"{cut_id}.png"
+
+
+def _unlink_output(target: Path) -> None:
+    try:
+        target.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("could not remove stale output: %s", target, exc_info=True)
+
+
 def set_selection(
     render_path: str | Path,
     cut_id: str,
@@ -245,11 +293,14 @@ def set_selection(
             f"(got {candidate_index})"
         )
 
+    # A frame change invalidates the final image rendered from the old choice.
+    stale = _stale_output_path(path, cut) if cut.get("output") else None
     panel["selected"] = int(candidate_index)
     panel["selected_timestamp"] = candidates[int(candidate_index)]["timestamp"]
-    # A frame change invalidates the final image rendered from the old choice.
     cut["output"] = None
     save_render_file(path, artifact)
+    if stale is not None:
+        _unlink_output(stale)
     return artifact
 
 
