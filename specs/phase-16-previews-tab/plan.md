@@ -90,7 +90,7 @@ Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_inpu
 - Arrows switch candidates, the counter and selection update, and a reload keeps the chosen frames.
 - Unchecking cuts limits generation; each checked cut renders at 1080x1620 and shows its status.
 - One generated cut downloads a PNG; two or more download a ZIP whose entries are `<cut_id>.png`.
-- Changing a frame after generation returns that cut to "not generated" and denies download until regenerated.
+- Changing a frame after generation returns that cut to "not generated" and denies download until regenerated; the old PNG remains on disk until overwritten or Clear (see Known limitation).
 - Editing `panels.json` after previews shows the outdated banner and blocks generation until previews are rebuilt.
 - An incomplete cut is flagged and preview generation returns `422 invalid_panels` without partial files.
 - `panels.json`, the transcript, and the reviewed transcript remain unchanged; Clear removes `render.json`, previews, and final PNGs.
@@ -108,6 +108,10 @@ Stable errors: `409 missing_video|missing_transcript|missing_panels|missing_inpu
 - Added a confirmed **Regenerate previews** action to the ready state. It uses the current `render_candidate_count` from Settings, resets the frame choices to the best candidate, and invalidates the final outputs; no backend route change.
 - Raised the candidate limit from 7 to 10 in `render/frames.py`, `config/settings.py`, and the Settings tab validation.
 - Validation: `poetry run pytest -q` → **226 passed**; `ruff` clean; `npm test --prefix frontend` → **40 passed**; `npm run build --prefix frontend` clean.
+
+## Known limitation
+
+- Changing a panel frame after a final render clears the cut's `output` in `render.json`, so the Previews UI treats it as not generated and the image/download routes reject it. The previous PNG remains at `data/outputs/<cut_id>.png` until a new render overwrites it or Clear removes it. Physical cleanup of stale outputs is deferred to Phase 17.
 
 ## Out of scope
 - Free-form timestamps, advanced editor, new caption styles, and layout changes.
