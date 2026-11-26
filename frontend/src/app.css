@@ -371,6 +371,154 @@ select:focus-visible {
   color: var(--error-text);
 }
 
+.banner--info {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--subtle);
+}
+
+.banner--row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.banner--row .banner-text {
+  flex: 1 1 240px;
+  margin: 0;
+}
+
+.banner--row .banner-action {
+  flex: none;
+}
+
+.api-banner {
+  margin-bottom: 0.25rem;
+}
+
+.unsaved-badge {
+  display: inline-block;
+  margin-left: 0.6rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid #d97706;
+  border-radius: 999px;
+  color: #f59e0b;
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  vertical-align: middle;
+}
+
+.busy-steps {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.6rem;
+  background: var(--surface);
+}
+
+.busy-steps-summary {
+  margin: 0;
+  font-weight: 600;
+}
+
+.busy-steps ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+
+.busy-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--muted);
+}
+
+.busy-steps li.is-done {
+  color: var(--success-text);
+}
+
+.busy-steps li.is-active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.busy-step-dot {
+  width: 0.6rem;
+  height: 0.6rem;
+  border: 2px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.busy-steps li.is-done .busy-step-dot {
+  border-color: var(--success-border);
+  background: var(--success-border);
+}
+
+.busy-steps li.is-active .busy-step-dot {
+  border-color: var(--border-strong);
+  border-top-color: var(--accent);
+  animation: kairo-spin 800ms linear infinite;
+}
+
+.busy-steps-elapsed {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes kairo-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-steps li.is-active .busy-step-dot {
+    animation-duration: 2.4s;
+  }
+}
+
+.error-boundary {
+  display: grid;
+  gap: 0.9rem;
+  max-width: 520px;
+  margin: 4rem auto;
+  padding: 1.5rem;
+  border: 1px solid var(--error-border);
+  border-radius: 0.75rem;
+  background: var(--surface);
+}
+
+.error-boundary h2,
+.error-boundary p {
+  margin: 0;
+}
+
+.error-boundary p {
+  color: var(--subtle);
+}
+
+.error-boundary button {
+  justify-self: start;
+  padding: 0.55rem 0.9rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
 .check-results {
   display: grid;
   gap: 0.5rem;
