@@ -77,8 +77,8 @@ Conventions: one `role="status"` per region for progress and success, `role="ale
 - [x] 6. **Previews tab states:** loading/status semantics, prerequisite precedence, generation and download announcements, per-cut retry, selection busy, image fallback, and blob download (no `<a download>`). Touches: `frontend/src/tabs/PreviewsTab.tsx`, `frontend/src/tabs/PreviewsTab.test.tsx`, `frontend/src/api.ts`.
 - [x] 7. **Settings tab states:** unsaved badge, guard integration, dirty reset on success, provider/key hints, and test-result invalidation on edit. Touches: `frontend/src/tabs/SettingsTab.tsx`, `frontend/src/tabs/SettingsTab.test.tsx`, `frontend/src/App.tsx`.
 - [x] 8. **Examples:** trim a real run into `docs/examples/transcript.json` and `docs/examples/panels.json`, add the final `docs/examples/C1.png`, and capture `docs/screenshots/{chat,previews,settings}.png` locally with masked keys. Add `docs/examples/notes.md` with the provenance and how to reproduce.
-- [ ] 9. **README:** installation (Python 3.12, Poetry, Node, front-end build), run with `kairo-web`, configuration through Settings vs `.env`, key storage and masking, the three-tab flow, `data/` layout and artifacts, architecture (core, API, agents, render), examples, test commands, limitations, and troubleshooting.
-- [ ] 10. **Clean-run validation and close:** run all suites and `ruff`, execute the checklist below on a clean data root, update `tech-stack.md` and `roadmap.md`, and record the results here.
+- [x] 9. **README:** installation (Python 3.12, Poetry, Node, front-end build), run with `kairo-web`, configuration through Settings vs `.env`, key storage and masking, the three-tab flow, `data/` layout and artifacts, architecture (core, API, agents, render), examples, test commands, limitations, and troubleshooting.
+- [x] 10. **Clean-run validation and close:** run all suites and `ruff`, execute the checklist below on a clean data root, update `tech-stack.md` and `roadmap.md`, and record the results here.
 
 ## Validate
 - Every state in the matrix is reachable in the app and asserted by a component test where it is deterministic; async failures are covered with `fetch` stubs.
@@ -91,7 +91,33 @@ Conventions: one `role="status"` per region for progress and success, `role="ale
 - Repository contains no video, key, or runtime artifact: examples are JSON/PNG only, and `git status` stays clean after a manual run.
 
 ## Results
-_Fill at close: test counts, ruff/build output, clean-run notes, screenshot paths, and any deviation from this plan._
+
+- **Python:** `pytest -q` → **230 passed**; `ruff check src tests` → clean.
+- **Front-end:** `npm test --prefix frontend` → **68 passed** (8 files);
+  `npm run build --prefix frontend` (`tsc --noEmit` + Vite) → clean.
+- **Examples:** `docs/examples/` contains the 41-segment transcript, one
+  six-panel cut, and the 1080x1620 `C1.png`; `docs/screenshots/` has one
+  capture per tab, produced against a throwaway data root with the keys unset
+  (only presence is displayed).
+- **Clean local run** on a fresh temporary data root with the real 175.7 s clip
+  and a confirmed `panels.json` (3 cuts, 6 panels each):
+  - `GET /api/state` → video and 41-segment transcript present, chat not started.
+  - `POST /api/render/previews` → 3 ready cuts, 180 candidate frames in 38.2 s,
+    `previews.outdated=false`.
+  - `PUT .../C2/panels/1/selection` → persisted; `POST .../C2/render` → rendered
+    in 1.2 s; `data/outputs/C2.png` = 983,317 bytes.
+  - Image route → `200 image/png` with `Cache-Control: no-store`; download route →
+    `attachment; filename="C2.png"`.
+  - Changing the frame again cleared the output and **deleted** `C2.png`; a
+    missing output returned `409 missing_output`.
+  - Invalid upload (`.txt`) → `400 invalid_video`; ZIP download of two cuts →
+    `kairo-previews.zip` with `C1.png` and `C2.png`; `/api/settings` returned key
+    presence only; `/` served the built front-end with `200`.
+- **Screenshots:** captured headlessly at 1440 px from the same code path; cut
+  titles were normalized for the demo data, and no key or video is included.
+- **Docs:** `README.md` rewritten; `.env.example` gained
+  `KAIRO_MAX_VIDEO_SECONDS`; `tech-stack.md` updated for the stale-output
+  cleanup, the state conventions, and the no-browser-e2e decision.
 
 ## Known limitations
 - Progress is indeterminate by design; a real percentage would require a job/SSE contract.
