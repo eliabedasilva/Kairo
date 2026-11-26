@@ -49,7 +49,7 @@ export function validateSettings(values: SettingsValues): FieldErrors {
   }
 
   const count = values.render_candidate_count;
-  if (!Number.isInteger(count) || count < 1 || count > 7) {
+  if (!Number.isInteger(count) || count < 1 || count > 10) {
     errors.render_candidate_count = "Use a whole number from 1 to 10.";
   }
   const size = values.render_preview_size;

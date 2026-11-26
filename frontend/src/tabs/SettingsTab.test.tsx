@@ -83,19 +83,22 @@ describe("SettingsTab", () => {
     expect(putBody).not.toHaveProperty("openrouter_api_key");
   });
 
-  it("blocks saving out-of-range values with an inline error", async () => {
+  it("accepts 10 candidate frames and blocks values above it", async () => {
     const fetchMock = settingsStub();
 
     await renderLoaded();
-    fireEvent.change(screen.getByLabelText("Candidate frames per panel"), {
-      target: { value: "11" },
-    });
+    const input = screen.getByLabelText("Candidate frames per panel");
+    const save = screen.getByRole("button", {
+      name: "Save settings",
+    }) as HTMLButtonElement;
 
+    fireEvent.change(input, { target: { value: "10" } });
+    expect(screen.queryByText("Use a whole number from 1 to 10.")).toBeNull();
+    expect(save.disabled).toBe(false);
+
+    fireEvent.change(input, { target: { value: "11" } });
     expect(screen.getByText("Use a whole number from 1 to 10.")).toBeTruthy();
-    expect(
-      (screen.getByRole("button", { name: "Save settings" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    expect(save.disabled).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
