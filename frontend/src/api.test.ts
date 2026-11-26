@@ -122,4 +122,22 @@ describe("downloadRender", () => {
 
     await expect(downloadRender(["C1"])).rejects.toThrow(/Restart kairo-web/);
   });
+
+  it("keeps a meaningful 404 message from the API", async () => {
+    stubBrowserDownload();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        responseStub({
+          ok: false,
+          status: 404,
+          body: {
+            error: { code: "unknown_cut", message: "Unknown cut: C9." },
+          },
+        }),
+      ),
+    );
+
+    await expect(downloadRender(["C9"])).rejects.toThrow("Unknown cut: C9.");
+  });
 });

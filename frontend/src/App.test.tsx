@@ -208,4 +208,97 @@ describe("App", () => {
       screen.getByRole("button", { name: "Switch to dark theme" }),
     ).toBeTruthy();
   });
+
+  it("explains an unavailable API and retries the health check", async () => {
+    let healthy = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === "/api/health") {
+          if (!healthy) {
+            throw new Error("connection refused");
+          }
+          return jsonResponse({ status: "ok" });
+        }
+        if (url === "/api/state") {
+          return jsonResponse(emptyState);
+        }
+        return jsonResponse(
+          { error: { code: "not_found", message: "nope" } },
+          false,
+        );
+      }),
+    );
+
+    render(<App />);
+
+    const banner = await screen.findByRole("alert");
+    expect(banner.textContent).toContain("The local server is not responding");
+    expect(banner.textContent).toContain("poetry run kairo-web");
+
+    healthy = true;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByText(/The local server is not responding/),
+      ).toBeNull();
+    });
+    expect(
+      (await screen.findByTestId("api-status")).getAttribute("aria-label"),
+    ).toBe("API status: connected");
+  });
+
+  it("announces a successful Clear", async () => {
+    stubApi(readyState);
+
+    render(<App />);
+    await screen.findByLabelText("Message");
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Clear" }),
+      ).toHaveProperty("disabled", false);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear chat" }));
+
+    expect(
+      await screen.findByText("Chat cleared. Video and transcript kept."),
+    ).toBeTruthy();
+  });
+
+  it("announces the selected tab", async () => {
+    stubApi();
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Previews" }));
+
+    expect(await screen.findByText("Previews tab selected.")).toBeTruthy();
+  });
+
+  it("guards unsaved settings when switching tabs", async () => {
+    stubApi();
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+
+    const model = await screen.findByLabelText("OpenRouter model");
+    fireEvent.change(model, { target: { value: "new/model" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Previews" }));
+    expect(
+      screen.getByRole("dialog", { name: "Discard unsaved settings?" }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.getByRole("heading", { name: "Settings" })).toBeTruthy();
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Previews" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and switch" }));
+
+    expect(screen.getByRole("heading", { name: "Previews" })).toBeTruthy();
+  });
 });

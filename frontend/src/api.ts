@@ -175,6 +175,7 @@ export function errorText(error: unknown): string {
 async function readError(response: Response): Promise<ApiRequestError> {
   let code = "unknown_error";
   let message = `The request failed (${response.status}).`;
+  let hasApiError = false;
   try {
     const body = (await response.json()) as {
       error?: { code?: string; message?: string };
@@ -185,10 +186,11 @@ async function readError(response: Response): Promise<ApiRequestError> {
     if (body.error?.message) {
       message = body.error.message;
     }
+    hasApiError = Boolean(body.error?.code || body.error?.message);
   } catch {
     // Keep the fallback message when the body is not JSON.
   }
-  if (response.status === 404 || response.status === 405) {
+  if ((response.status === 404 || response.status === 405) && !hasApiError) {
     message =
       "The local server does not support this action. Restart kairo-web and try again.";
   }

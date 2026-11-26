@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { clearChat, errorText, getHealth } from "./api";
 import ConfirmDialog from "./components/ConfirmDialog";
+import StatusMessage from "./components/StatusMessage";
 import {
   ChatIcon,
   GearIcon,
@@ -28,8 +29,13 @@ const TABS: Array<{ id: Tab; label: string; icon: ReactNode }> = [
   { id: "settings", label: "Settings", icon: <GearIcon /> },
 ];
 
+function tabLabel(tab: Tab): string {
+  return TABS.find((item) => item.id === tab)?.label ?? tab;
+}
+
 export default function App() {
   const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
+  const [healthBusy, setHealthBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("chat");
   const [collapsed, setCollapsed] = useState(false);
   const [theme, setTheme] = useState<Theme>(readTheme);
@@ -38,32 +44,51 @@ export default function App() {
   const [clearError, setClearError] = useState<string | null>(null);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [chatStarted, setChatStarted] = useState(false);
+  const [settingsDirty, setSettingsDirty] = useState(false);
+  const [pendingTab, setPendingTab] = useState<Tab | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
+  async function checkHealth() {
+    setHealthBusy(true);
+    try {
+      const { status } = await getHealth();
+      setApiStatus(status === "ok" ? "connected" : "unavailable");
+    } catch {
+      setApiStatus("unavailable");
+    } finally {
+      setHealthBusy(false);
+    }
+  }
+
   useEffect(() => {
-    let isMounted = true;
-
-    getHealth()
-      .then(({ status }) => {
-        if (isMounted) {
-          setApiStatus(status === "ok" ? "connected" : "unavailable");
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setApiStatus("unavailable");
-        }
-      });
-
-    return () => {
-      isMounted = false;
-    };
+    void checkHealth();
+    // Check once on load; the banner offers a manual retry.
   }, []);
 
   const nextTheme: Theme = theme === "dark" ? "light" : "dark";
+
+  function applyTab(tab: Tab) {
+    setPendingTab(null);
+    setActiveTab(tab);
+    setNotice(null);
+    setAnnouncement(`${tabLabel(tab)} tab selected.`);
+  }
+
+  function selectTab(tab: Tab) {
+    if (tab === activeTab) {
+      return;
+    }
+    if (activeTab === "settings" && settingsDirty) {
+      setPendingTab(tab);
+      return;
+    }
+    applyTab(tab);
+  }
 
   async function handleClear() {
     setClearing(true);
@@ -72,6 +97,7 @@ export default function App() {
       await clearChat();
       setClearOpen(false);
       setChatStarted(false);
+      setNotice("Chat cleared. Video and transcript kept.");
       setRefreshVersion((value) => value + 1);
     } catch (error) {
       setClearError(errorText(error));
@@ -130,7 +156,7 @@ export default function App() {
               aria-label={tab.label}
               aria-pressed={activeTab === tab.id}
               title={tab.label}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(tab.id)}
             >
               {tab.icon}
               <span className="tab-label">{tab.label}</span>
@@ -171,17 +197,61 @@ export default function App() {
       </aside>
 
       <main className="app-main" role="tabpanel" aria-label={activeTab}>
-        {activeTab === "chat" && (
-          <ChatTab
-            refreshVersion={refreshVersion}
-            onStartedChange={setChatStarted}
-          />
-        )}
-        {activeTab === "previews" && (
-          <PreviewsTab refreshVersion={refreshVersion} />
-        )}
-        {activeTab === "settings" && <SettingsTab />}
+        <div className="app-content">
+          <p className="visually-hidden" role="status">
+            {announcement}
+          </p>
+
+          {apiStatus === "unavailable" && (
+            <StatusMessage
+              tone="error"
+              className="api-banner"
+              action={{
+                label: healthBusy ? "Checking…" : "Retry",
+                onClick: () => void checkHealth(),
+                disabled: healthBusy,
+              }}
+            >
+              The local server is not responding. Start it with{" "}
+              <code>poetry run kairo-web</code>, then retry.
+            </StatusMessage>
+          )}
+
+          {notice && <StatusMessage tone="success">{notice}</StatusMessage>}
+
+          {activeTab === "chat" && (
+            <ChatTab
+              refreshVersion={refreshVersion}
+              onStartedChange={setChatStarted}
+            />
+          )}
+          {activeTab === "previews" && (
+            <PreviewsTab refreshVersion={refreshVersion} />
+          )}
+          {activeTab === "settings" && (
+            <SettingsTab onDirtyChange={setSettingsDirty} />
+          )}
+        </div>
       </main>
+
+      {pendingTab && (
+        <ConfirmDialog
+          title="Discard unsaved settings?"
+          confirmLabel="Discard and switch"
+          cancelLabel="Keep editing"
+          danger
+          onCancel={() => setPendingTab(null)}
+          onConfirm={() => {
+            setSettingsDirty(false);
+            applyTab(pendingTab);
+          }}
+        >
+          <p>
+            Your Settings changes have not been saved. Switching tabs discards
+            them.
+          </p>
+        </ConfirmDialog>
+      )}
 
       {clearOpen && (
         <ConfirmDialog
@@ -201,6 +271,12 @@ export default function App() {
             This deletes the conversation, transcript review, cuts, panels, and
             render outputs. The video and raw transcript are kept.
           </p>
+          {settingsDirty && (
+            <p>
+              You have unsaved Settings changes. Clear does not save or discard
+              them.
+            </p>
+          )}
         </ConfirmDialog>
       )}
     </div>

@@ -236,7 +236,10 @@ select:focus-visible {
   transition: margin-left 180ms ease;
 }
 
-.app-main > .tab-panel {
+.app-content {
+  display: grid;
+  gap: 1.5rem;
+  align-content: start;
   width: min(900px, 100%);
 }
 

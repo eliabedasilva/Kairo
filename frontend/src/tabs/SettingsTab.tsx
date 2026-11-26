@@ -162,7 +162,11 @@ function NumberField({
   );
 }
 
-export default function SettingsTab() {
+interface SettingsTabProps {
+  onDirtyChange?: (dirty: boolean) => void;
+}
+
+export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
   const [form, setForm] = useState<SettingsValues | null>(null);
   const [keys, setKeys] = useState<Record<string, KeyState>>({});
   const [draftKeys, setDraftKeys] = useState<DraftKeys>(EMPTY_KEYS);
@@ -193,6 +197,10 @@ export default function SettingsTab() {
     void load();
     // Load once when the tab mounts.
   }, []);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const errors = form ? validateSettings(form) : {};
   const valid = Object.keys(errors).length === 0;
