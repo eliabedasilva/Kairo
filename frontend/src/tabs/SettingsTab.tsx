@@ -12,6 +12,7 @@ import {
   saveSettings,
   testSettings,
 } from "../api";
+import StatusMessage from "../components/StatusMessage";
 
 const SECRET_FIELDS = ["openrouter_api_key", "groq_api_key"] as const;
 type SecretField = (typeof SECRET_FIELDS)[number];
@@ -23,6 +24,17 @@ const EMPTY_KEYS: DraftKeys = { openrouter_api_key: "", groq_api_key: "" };
 const SECRET_LABELS: Record<SecretField, string> = {
   openrouter_api_key: "OpenRouter API key",
   groq_api_key: "Groq API key",
+};
+
+const SECRET_USAGE: Record<SecretField, string> = {
+  openrouter_api_key: "Used by the OpenRouter LLM provider.",
+  groq_api_key: "Used by Groq transcription and the Groq LLM provider.",
+};
+
+const LLM_KEY_USAGE: Record<string, string> = {
+  openrouter: "OpenRouter needs the OpenRouter API key.",
+  groq: "Groq needs the Groq API key.",
+  ollama: "Ollama uses the host below, not an API key.",
 };
 
 function errorText(error: unknown): string {
@@ -202,6 +214,18 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
 
+  useEffect(() => {
+    if (!dirty) {
+      return;
+    }
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [dirty]);
+
   const errors = form ? validateSettings(form) : {};
   const valid = Object.keys(errors).length === 0;
 
@@ -212,6 +236,7 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
     setForm((current) => (current ? { ...current, [field]: value } : current));
     setDirty(true);
     setStatus(null);
+    setResults(null);
   }
 
   function draftPayload(): ConnectionDraft {
@@ -275,23 +300,25 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
     setDraftKeys((current) => ({ ...current, [field]: "" }));
     setDirty(true);
     setStatus(null);
+    setResults(null);
   }
 
   function keepKey(field: SecretField) {
     setClearKeys((current) => current.filter((item) => item !== field));
     setDirty(true);
+    setResults(null);
   }
 
   if (loadError) {
     return (
       <section className="tab-panel" aria-labelledby="settings-title">
         <h2 id="settings-title">Settings</h2>
-        <p className="banner banner--error" role="alert">
+        <StatusMessage
+          tone="error"
+          action={{ label: "Try again", onClick: () => void load() }}
+        >
           {loadError}
-        </p>
-        <button type="button" onClick={() => void load()}>
-          Try again
-        </button>
+        </StatusMessage>
       </section>
     );
   }
@@ -308,7 +335,14 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
   return (
     <section className="tab-panel" aria-labelledby="settings-title">
       <div className="tab-heading">
-        <h2 id="settings-title">Settings</h2>
+        <div className="tab-title-row">
+          <h2 id="settings-title">Settings</h2>
+          {dirty && (
+            <span className="unsaved-badge" role="status">
+              Unsaved changes
+            </span>
+          )}
+        </div>
         <p className="muted">
           Providers, models, and render options for this local run.
         </p>
@@ -330,6 +364,7 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
               <option value="groq">Groq</option>
               <option value="ollama">Ollama</option>
             </select>
+            <p className="field-hint">{LLM_KEY_USAGE[form.llm_provider]}</p>
           </div>
           <TextField
             id="openrouter_model"
@@ -379,8 +414,10 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
                     }));
                     setDirty(true);
                     setStatus(null);
+                    setResults(null);
                   }}
                 />
+                <p className="field-hint">{SECRET_USAGE[field]}</p>
                 <div className="key-status">
                   <p className="field-hint">
                     {clearing
@@ -430,6 +467,10 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
               <option value="local">Local Whisper</option>
               <option value="groq">Groq</option>
             </select>
+            <p className="field-hint">
+              Local runs Whisper on this machine (ffmpeg required); Groq
+              uploads the audio to the Groq API.
+            </p>
           </div>
           <TextField
             id="whisper_model"

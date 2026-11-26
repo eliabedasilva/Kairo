@@ -190,10 +190,71 @@ describe("SettingsTab", () => {
 
     render(<SettingsTab />);
 
-    expect(await screen.findByRole("alert")).toHaveProperty(
-      "textContent",
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "Settings failed.",
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("marks unsaved changes and clears the badge after saving", async () => {
+    stubFetch((url, init) => {
+      if (!init || init.method === undefined) {
+        return jsonResponse(settingsResponse);
+      }
+      return jsonResponse(settingsResponse);
+    });
+
+    await renderLoaded();
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("OpenRouter model"), {
+      target: { value: "new/model" },
+    });
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+    expect(await screen.findByText("Settings saved.")).toBeTruthy();
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+  });
+
+  it("only guards the window close while the form is dirty", async () => {
+    settingsStub();
+
+    await renderLoaded();
+    const clean = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(clean);
+    expect(clean.defaultPrevented).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("Language"), {
+      target: { value: "pt" },
+    });
+    const dirty = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(dirty);
+    expect(dirty.defaultPrevented).toBe(true);
+  });
+
+  it("clears the connection results when the form changes", async () => {
+    stubFetch((url, init) => {
+      if (!init || init.method === undefined) {
+        return jsonResponse(settingsResponse);
+      }
+      if (url === "/api/settings/test" && init.method === "POST") {
+        return jsonResponse({
+          llm: { ok: true, message: "openrouter responded." },
+          transcription: { ok: true, message: "Groq is configured." },
+        });
+      }
+      throw new Error(`unexpected ${init?.method} ${url}`);
+    });
+
+    await renderLoaded();
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(await screen.findByText("LLM: openrouter responded.")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Language"), {
+      target: { value: "pt" },
+    });
+
+    expect(screen.queryByText(/LLM:/)).toBeNull();
   });
 });
