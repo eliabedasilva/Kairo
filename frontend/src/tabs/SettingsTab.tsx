@@ -49,8 +49,8 @@ export function validateSettings(values: SettingsValues): FieldErrors {
   }
 
   const count = values.render_candidate_count;
-  if (!Number.isInteger(count) || count < 1 || count > 7) {
-    errors.render_candidate_count = "Use a whole number from 1 to 7.";
+  if (!Number.isInteger(count) || count < 1 || count > 10) {
+    errors.render_candidate_count = "Use a whole number from 1 to 10.";
   }
   const size = values.render_preview_size;
   if (!Number.isInteger(size) || size < 64 || size > 1080) {
@@ -454,7 +454,7 @@ export default function SettingsTab() {
             label="Candidate frames per panel"
             value={form.render_candidate_count}
             min={1}
-            max={7}
+            max={10}
             error={errors.render_candidate_count}
             onChange={(value) => update("render_candidate_count", value)}
           />

@@ -43,7 +43,7 @@ class Settings(BaseModel):
     groq_whisper_model: str = Field(default=DEFAULT_GROQ_WHISPER_MODEL, min_length=1)
     language: str = Field(default=DEFAULT_LANGUAGE, min_length=1)
 
-    render_candidate_count: int = Field(default=DEFAULT_RENDER_CANDIDATE_COUNT, ge=1, le=7)
+    render_candidate_count: int = Field(default=DEFAULT_RENDER_CANDIDATE_COUNT, ge=1, le=10)
     render_preview_size: int = Field(default=DEFAULT_RENDER_PREVIEW_SIZE, ge=64, le=1080)
     max_video_seconds: int = Field(default=DEFAULT_MAX_VIDEO_SECONDS, ge=1, le=300)
 

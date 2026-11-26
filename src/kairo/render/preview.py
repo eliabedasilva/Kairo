@@ -247,6 +247,8 @@ def set_selection(
 
     panel["selected"] = int(candidate_index)
     panel["selected_timestamp"] = candidates[int(candidate_index)]["timestamp"]
+    # A frame change invalidates the final image rendered from the old choice.
+    cut["output"] = None
     save_render_file(path, artifact)
     return artifact
 

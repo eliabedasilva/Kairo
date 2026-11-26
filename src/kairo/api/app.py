@@ -17,7 +17,13 @@ from fastapi.staticfiles import StaticFiles
 
 from kairo.agents.chat_store import ChatStore
 from kairo.api.errors import install_error_handlers
-from kairo.api.routes import chat_router, health_router, run_router, settings_router
+from kairo.api.routes import (
+    chat_router,
+    health_router,
+    render_router,
+    run_router,
+    settings_router,
+)
 from kairo.api.routes.chat import run_chat_turn
 from kairo.config.checks import run_connection_checks
 from kairo.config.settings import DEFAULT_SETTINGS_PATH
@@ -63,6 +69,7 @@ def create_app(
     application.include_router(run_router)
     application.include_router(chat_router)
     application.include_router(settings_router)
+    application.include_router(render_router)
 
     if FRONTEND_DIST.is_dir():
         application.mount(

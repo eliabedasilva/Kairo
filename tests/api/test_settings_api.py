@@ -92,7 +92,7 @@ def test_put_settings_empty_key_keeps_stored_and_clear_removes(api):
     [
         {"llm_provider": "openai"},
         {"transcribe_provider": "whisper"},
-        {"render_candidate_count": 9},
+        {"render_candidate_count": 11},
         {"render_preview_size": 0},
         {"max_video_seconds": 301},
         {"whisper_model": ""},

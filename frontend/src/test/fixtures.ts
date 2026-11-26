@@ -1,5 +1,7 @@
 import type {
   ChatHistoryResponse,
+  RenderCut,
+  RenderState,
   RunState,
   SettingsResponse,
   SettingsValues,
@@ -111,4 +113,53 @@ export const chatHistory: ChatHistoryResponse = {
     { role: "user", content: "Review the transcript", created_at: 1 },
     { role: "assistant", content: "I found three deletions.", created_at: 1 },
   ],
+};
+
+export function makeRenderCut(
+  cutId = "C1",
+  overrides: Partial<RenderCut> = {},
+): RenderCut {
+  return {
+    cut_id: cutId,
+    title: "The Setup",
+    start: 0,
+    end: 6,
+    status: "ready",
+    detail: null,
+    output: null,
+    download: null,
+    panels: Array.from({ length: 6 }, (_, index) => {
+      const panel = index + 1;
+      return {
+        panel_index: panel,
+        text: `line ${panel}`,
+        start: panel,
+        end: panel + 1,
+        selected: 0,
+        candidates: [0, 1, 2].map((candidate) => ({
+          index: candidate,
+          timestamp: panel + candidate / 10,
+          score: 100 - candidate,
+          image: `/api/render/cuts/${cutId}/panels/${panel}/candidates/${candidate}.png`,
+        })),
+      };
+    }),
+    ...overrides,
+  };
+}
+
+export const emptyRenderState: RenderState = {
+  previews: { exists: false, outdated: false },
+  panels: { exists: false },
+  video: { exists: false },
+  transcript: { exists: false },
+  cuts: [],
+};
+
+export const readyRenderState: RenderState = {
+  previews: { exists: true, outdated: false },
+  panels: { exists: true },
+  video: { exists: true },
+  transcript: { exists: true },
+  cuts: [makeRenderCut()],
 };

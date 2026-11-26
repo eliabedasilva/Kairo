@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import type { RunState } from "./api";
 import {
+  emptyRenderState,
   emptyState,
   jsonResponse,
   readyState,
@@ -34,6 +35,9 @@ function stubApi(initialState: RunState = emptyState) {
       }
       if (url === "/api/chat" && method === "GET") {
         return jsonResponse({ messages: [] });
+      }
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(emptyRenderState);
       }
       if (url === "/api/clear" && method === "POST") {
         current = emptyState;
@@ -77,14 +81,18 @@ describe("App", () => {
     expect(status.getAttribute("aria-label")).toBe("API status: unavailable");
   });
 
-  it("switches to the Previews placeholder", () => {
+  it("switches to the Previews tab", async () => {
     stubApi();
 
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Previews" }));
 
     expect(screen.getByRole("heading", { name: "Previews" })).toBeTruthy();
-    expect(screen.getByText(/Pick one candidate frame per panel/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /Confirm the cuts in the Chat tab before generating previews/,
+      ),
+    ).toBeTruthy();
   });
 
   it("disables Clear until a chat is started", async () => {
