@@ -223,6 +223,7 @@ export default function App() {
             <ChatTab
               refreshVersion={refreshVersion}
               onStartedChange={setChatStarted}
+              onOpenSettings={() => selectTab("settings")}
             />
           )}
           {activeTab === "previews" && (

@@ -12,6 +12,7 @@ interface StatusMessageProps {
   tone: StatusTone;
   children: ReactNode;
   action?: StatusAction;
+  actions?: StatusAction[];
   className?: string;
 }
 
@@ -25,24 +26,31 @@ export default function StatusMessage({
   tone,
   children,
   action,
+  actions,
   className,
 }: StatusMessageProps) {
   const classes = ["banner", `banner--${tone}`, "banner--row", className]
     .filter(Boolean)
     .join(" ");
+  const buttons = actions?.length ? actions : action ? [action] : [];
 
   return (
     <div className={classes} role={tone === "error" ? "alert" : "status"}>
       <p className="banner-text">{children}</p>
-      {action && (
-        <button
-          type="button"
-          className="secondary banner-action"
-          onClick={action.onClick}
-          disabled={action.disabled}
-        >
-          {action.label}
-        </button>
+      {buttons.length > 0 && (
+        <div className="banner-actions">
+          {buttons.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              className="secondary banner-action"
+              onClick={item.onClick}
+              disabled={item.disabled}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
       )}
     </div>
   );

@@ -137,6 +137,11 @@ describe("ChatTab", () => {
     expect(await screen.findByLabelText("Message")).toBeTruthy();
     expect(calls).toEqual(["video", "transcribe", "start"]);
     expect(screen.queryByText("Choose a file or drag it here")).toBeNull();
+    expect(
+      screen.getByText(
+        "Video saved. Transcript ready (12 segments). Chat started.",
+      ),
+    ).toBeTruthy();
   });
 
   it("does nothing when the upload confirmation is cancelled", async () => {
@@ -252,8 +257,7 @@ describe("ChatTab", () => {
       }),
     );
 
-    expect(await screen.findByRole("alert")).toHaveProperty(
-      "textContent",
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "Transcription failed. Check the provider settings.",
     );
     expect(screen.getByRole("button", { name: "Transcribe video" })).toBeTruthy();
@@ -294,6 +298,7 @@ describe("ChatTab", () => {
 
     expect(await screen.findByLabelText("Message")).toBeTruthy();
     expect(calls).toEqual(["start"]);
+    expect(screen.queryByText(/Transcript ready/)).toBeNull();
   });
 
   it("re-transcribes from the start screen and restarts the chat", async () => {
@@ -416,7 +421,7 @@ describe("ChatTab", () => {
     fireEvent.change(input, { target: { value: "Find cuts" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(screen.getByText("Thinking…")).toBeTruthy();
+    expect(screen.getByText(/Thinking…/)).toBeTruthy();
     expect(screen.getByText("Find cuts")).toBeTruthy();
     expect(sentMessage).toBe("Find cuts");
 
@@ -431,12 +436,12 @@ describe("ChatTab", () => {
     const bold = await screen.findByText("cuts");
     expect(bold.tagName).toBe("STRONG");
     expect(screen.getByText("Find Agent")).toBeTruthy();
-    expect(screen.queryByText("Thinking…")).toBeNull();
+    expect(screen.queryByText(/Thinking…/)).toBeNull();
     expect(input.value).toBe("");
   });
 
   it("keeps the draft and shows a banner when the turn fails", async () => {
-    stubFetch((url, init) => {
+    const fetchMock = stubFetch((url, init) => {
       const method = init?.method ?? "GET";
       if (url === "/api/state" && method === "GET") {
         return jsonResponse(readyState);
@@ -457,19 +462,31 @@ describe("ChatTab", () => {
       }
       return undefined;
     });
+    const onOpenSettings = vi.fn();
 
-    render(<ChatTab />);
+    render(<ChatTab onOpenSettings={onOpenSettings} />);
     const input = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
 
     fireEvent.change(input, { target: { value: "Find cuts" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(await screen.findByRole("alert")).toHaveProperty(
-      "textContent",
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "The chat provider failed. Check Settings and try again.",
     );
     expect(input.value).toBe("Find cuts");
-    expect(screen.queryByText("Thinking…")).toBeNull();
+    expect(screen.queryByText(/Thinking…/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(
+          ([url, init]) => String(url) === "/api/chat" && init?.method === "POST",
+        ),
+      ).toHaveLength(2);
+    });
   });
 
   it("shows a load error with a retry action", async () => {
@@ -482,10 +499,63 @@ describe("ChatTab", () => {
 
     render(<ChatTab />);
 
-    expect(await screen.findByRole("alert")).toHaveProperty(
-      "textContent",
+    expect((await screen.findByRole("alert")).textContent).toContain(
       "State failed.",
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  });
+
+  it("shows the blocking steps while a save and transcription runs", async () => {
+    let resolveTranscribe: ((response: Response) => void) | undefined;
+    let current: RunState = emptyState;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(current);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({ messages: [] });
+      }
+      if (url === "/api/video" && method === "POST") {
+        current = videoOnlyState;
+        return jsonResponse({
+          video: "data/videos/current.mp4",
+          state: current,
+        });
+      }
+      if (url === "/api/transcribe" && method === "POST") {
+        return new Promise<Response>((resolve) => {
+          resolveTranscribe = resolve;
+        });
+      }
+      if (url === "/api/chat/start" && method === "POST") {
+        current = readyState;
+        return jsonResponse({ state: current });
+      }
+      return undefined;
+    });
+
+    const { container } = render(<ChatTab />);
+    await screen.findByText("Choose a file or drag it here");
+    chooseFile(container);
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", {
+        name: "Save and transcribe",
+      }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    const summary = await within(dialog).findByRole("status");
+    expect(summary.textContent).toBe("Transcribing");
+    expect(within(dialog).getByText("Saving video")).toBeTruthy();
+
+    resolveTranscribe!(
+      jsonResponse({
+        transcript: "data/transcripts/transcript.json",
+        state: storedState,
+      }),
+    );
+
+    expect(await screen.findByLabelText("Message")).toBeTruthy();
   });
 });

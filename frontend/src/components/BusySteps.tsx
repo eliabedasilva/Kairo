@@ -5,7 +5,7 @@ interface BusyStepsProps {
   active: number;
 }
 
-/** Format elapsed seconds as `12s` or `1:05`. */
+/** Format elapsed seconds as `12s`, `1:05`, or `1:02:05`. */
 export function formatElapsed(totalSeconds: number): string {
   const seconds = Math.max(0, Math.floor(totalSeconds));
   const hours = Math.floor(seconds / 3600);
@@ -19,22 +19,33 @@ export function formatElapsed(totalSeconds: number): string {
     : `${seconds}s`;
 }
 
+/** Seconds elapsed while `active` is truthy; resets whenever it changes. */
+export function useElapsedSeconds(active: unknown): number {
+  const [seconds, setSeconds] = useState(0);
+  const enabled = active !== false && active !== null && active !== undefined;
+
+  useEffect(() => {
+    setSeconds(0);
+    if (!enabled) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSeconds((value) => value + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [active, enabled]);
+
+  return seconds;
+}
+
 /**
  * Deterministic progress for a blocking action: the current step is announced
  * once, while the elapsed counter stays out of the accessibility tree so it is
  * not re-announced every second.
  */
 export default function BusySteps({ steps, active }: BusyStepsProps) {
-  const [seconds, setSeconds] = useState(0);
+  const seconds = useElapsedSeconds(active);
   const current = Math.min(Math.max(active, 0), Math.max(steps.length - 1, 0));
-
-  useEffect(() => {
-    setSeconds(0);
-    const timer = window.setInterval(() => {
-      setSeconds((value) => value + 1);
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [active]);
 
   return (
     <div className="busy-steps" aria-busy="true">
