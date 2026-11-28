@@ -67,9 +67,6 @@ describe("App", () => {
     expect(
       await screen.findByText(/Choose a file or drag it here/),
     ).toBeTruthy();
-
-    const status = await screen.findByTestId("api-status");
-    expect(status.getAttribute("aria-label")).toBe("API status: connected");
   });
 
   it("reports when the local API is unavailable", async () => {
@@ -77,8 +74,9 @@ describe("App", () => {
 
     render(<App />);
 
-    const status = await screen.findByTestId("api-status");
-    expect(status.getAttribute("aria-label")).toBe("API status: unavailable");
+    expect(
+      await screen.findByText(/The local server is not responding/),
+    ).toBeTruthy();
   });
 
   it("switches to the Previews tab", async () => {
@@ -243,9 +241,6 @@ describe("App", () => {
         screen.queryByText(/The local server is not responding/),
       ).toBeNull();
     });
-    expect(
-      (await screen.findByTestId("api-status")).getAttribute("aria-label"),
-    ).toBe("API status: connected");
   });
 
   it("announces a successful Clear", async () => {

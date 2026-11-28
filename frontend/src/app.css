@@ -136,9 +136,27 @@ select:focus-visible {
 }
 
 .brand-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   margin: 0;
   font-size: 1.35rem;
   letter-spacing: 0.02em;
+}
+
+.brand-mark {
+  display: block;
+  flex: none;
+  width: 1.9rem;
+  height: 1.9rem;
+}
+
+.brand-text {
+  color: #f9fafb;
+}
+
+[data-theme="light"] .brand-text {
+  color: #0f172a;
 }
 
 .icon-button {
@@ -270,22 +288,6 @@ select:focus-visible {
   border-radius: 0.75rem;
   color: var(--subtle);
   text-align: center;
-}
-
-.status-indicator {
-  flex: 0 0 auto;
-  width: 0.75rem;
-  height: 0.75rem;
-  border-radius: 50%;
-  background: #fbbf24;
-}
-
-.status-indicator--connected {
-  background: #34d399;
-}
-
-.status-indicator--unavailable {
-  background: #fb7185;
 }
 
 .settings-form {
