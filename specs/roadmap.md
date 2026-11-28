@@ -138,10 +138,10 @@ Phases 0–11 record the completed foundation: transcription, the specialist age
 
 ## Phase 17 — Local Delivery and Quality
 **Goal:** make the app reliable, clear, and easy to run locally.
-- [ ] complete loading, progress, success, empty, and error states across the three tabs
-- [ ] validate the main path with automated tests and a clean local run
-- [ ] update the README with installation, local configuration, chat flow, key storage, architecture, and limitations
-- [ ] include demonstrable examples without large videos or secrets in the repository
+- [x] complete loading, progress, success, empty, and error states across the three tabs
+- [x] validate the main path with automated tests and a clean local run
+- [x] update the README with installation, local configuration, chat flow, key storage, architecture, and limitations
+- [x] include demonstrable examples without large videos or secrets in the repository
 - **Done:** one person can install, configure, and use the app locally with clear documentation.
 
 ## Outside This Roadmap

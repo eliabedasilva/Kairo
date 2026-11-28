@@ -172,29 +172,35 @@ export function errorText(error: unknown): string {
   return "Something went wrong. Try again.";
 }
 
+async function readError(response: Response): Promise<ApiRequestError> {
+  let code = "unknown_error";
+  let message = `The request failed (${response.status}).`;
+  let hasApiError = false;
+  try {
+    const body = (await response.json()) as {
+      error?: { code?: string; message?: string };
+    };
+    if (body.error?.code) {
+      code = body.error.code;
+    }
+    if (body.error?.message) {
+      message = body.error.message;
+    }
+    hasApiError = Boolean(body.error?.code || body.error?.message);
+  } catch {
+    // Keep the fallback message when the body is not JSON.
+  }
+  if ((response.status === 404 || response.status === 405) && !hasApiError) {
+    message =
+      "The local server does not support this action. Restart kairo-web and try again.";
+  }
+  return new ApiRequestError(response.status, code, message);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
-    let code = "unknown_error";
-    let message = `The request failed (${response.status}).`;
-    try {
-      const body = (await response.json()) as {
-        error?: { code?: string; message?: string };
-      };
-      if (body.error?.code) {
-        code = body.error.code;
-      }
-      if (body.error?.message) {
-        message = body.error.message;
-      }
-    } catch {
-      // Keep the fallback message when the body is not JSON.
-    }
-    if (response.status === 404 || response.status === 405) {
-      message =
-        "The local server does not support this action. Restart kairo-web and try again.";
-    }
-    throw new ApiRequestError(response.status, code, message);
+    throw await readError(response);
   }
   return (await response.json()) as T;
 }
@@ -289,4 +295,41 @@ export function renderCut(cutId: string): Promise<RenderState> {
 export function renderDownloadUrl(cutIds: string[]): string {
   const ids = cutIds.map((id) => encodeURIComponent(id)).join(",");
   return `/api/render/download?cut_ids=${ids}`;
+}
+
+function downloadFilename(response: Response, cutIds: string[]): string {
+  const disposition = response.headers?.get("Content-Disposition") ?? "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  if (match?.[1]) {
+    return match[1].trim();
+  }
+  return cutIds.length === 1 ? `${cutIds[0]}.png` : "kairo-previews.zip";
+}
+
+/** Save a blob with the given filename through a temporary anchor. */
+export function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * Fetch one PNG or a ZIP and hand it to the browser.
+ *
+ * A download cannot be a plain link: the API answers with JSON errors, and the
+ * UI must show them instead of navigating to a raw error document.
+ */
+export async function downloadRender(cutIds: string[]): Promise<string> {
+  const response = await fetch(renderDownloadUrl(cutIds));
+  if (!response.ok) {
+    throw await readError(response);
+  }
+  const filename = downloadFilename(response, cutIds);
+  triggerDownload(await response.blob(), filename);
+  return filename;
 }
