@@ -17,6 +17,7 @@ import {
 import ChatTab from "./tabs/ChatTab";
 import PreviewsTab from "./tabs/PreviewsTab";
 import SettingsTab from "./tabs/SettingsTab";
+import mark from "./assets/kairo-mark.png";
 import { applyTheme, readTheme } from "./theme";
 import type { Theme } from "./theme";
 import "./app.css";
@@ -145,13 +146,10 @@ function AppShell() {
           </button>
 
           <div className="app-brand">
-            <h1 className="brand-name">Kairo</h1>
-            <span
-              className={`status-indicator status-indicator--${apiStatus}`}
-              data-testid="api-status"
-              role="status"
-              aria-label={`API status: ${apiStatus}`}
-            />
+            <h1 className="brand-name">
+              <img className="brand-mark" src={mark} alt="" />
+              <span className="brand-text">Kairo</span>
+            </h1>
           </div>
         </div>
 
