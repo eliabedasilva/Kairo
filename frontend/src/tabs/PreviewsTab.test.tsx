@@ -190,6 +190,39 @@ describe("PreviewsTab", () => {
     ).toHaveLength(1);
   });
 
+  it("shows the elapsed step while previews are generated", async () => {
+    let resolvePreview: ((response: Response) => void) | undefined;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(noPreviewState);
+      }
+      if (url === "/api/render/previews" && method === "POST") {
+        return new Promise<Response>((resolve) => {
+          resolvePreview = resolve;
+        });
+      }
+      return undefined;
+    });
+
+    render(<PreviewsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Generate previews" }),
+    );
+
+    const status = await screen.findByRole("status");
+    expect(status.textContent).toBe("Generating candidate frames");
+    expect(screen.getByText("0s elapsed")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Generating previews…" }),
+    ).toHaveProperty("disabled", true);
+
+    resolvePreview!(jsonResponse(readyRenderState));
+    expect(
+      await screen.findByText("Previews ready: 1 cut, 18 candidate frames."),
+    ).toBeTruthy();
+  });
+
   it("regenerates previews after confirmation", async () => {
     const fetchMock = stubFetch((url, init) => {
       const method = init?.method ?? "GET";

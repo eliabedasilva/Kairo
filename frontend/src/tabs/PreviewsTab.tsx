@@ -13,6 +13,7 @@ import {
   type RenderState,
 } from "../api";
 import ConfirmDialog from "../components/ConfirmDialog";
+import BusySteps from "../components/BusySteps";
 import StatusMessage from "../components/StatusMessage";
 
 const STATUS_LABELS: Record<RenderCutStatus, string> = {
@@ -21,6 +22,8 @@ const STATUS_LABELS: Record<RenderCutStatus, string> = {
   ready: "Ready",
   rendered: "Generated",
 };
+
+const PREVIEW_STEPS = ["Generating candidate frames"];
 
 interface PreviewsTabProps {
   refreshVersion?: number;
@@ -432,25 +435,33 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
             >
               {previewBusy ? "Generating previews…" : "Generate previews"}
             </button>
+            {previewBusy && (
+              <BusySteps steps={PREVIEW_STEPS} active={0} />
+            )}
           </div>
         )}
 
       {state && !prerequisite && state.previews.exists && (
         <>
           {previewsStale && (
-            <div className="previews-banner">
-              <p className="banner banner--error" role="alert">
-                The confirmed cuts changed. Generate the previews again; the
-                current frame choices will be replaced.
-              </p>
-              <button
-                type="button"
-                onClick={() => void handleGeneratePreviews()}
-                disabled={previewBusy || !canGeneratePreviews}
-              >
-                {previewBusy ? "Generating…" : "Generate previews"}
-              </button>
-            </div>
+            <>
+              <div className="previews-banner">
+                <p className="banner banner--error" role="alert">
+                  The confirmed cuts changed. Generate the previews again; the
+                  current frame choices will be replaced.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void handleGeneratePreviews()}
+                  disabled={previewBusy || !canGeneratePreviews}
+                >
+                  {previewBusy ? "Generating…" : "Generate previews"}
+                </button>
+              </div>
+              {previewBusy && (
+                <BusySteps steps={PREVIEW_STEPS} active={0} />
+              )}
+            </>
           )}
 
           {hasIncomplete && (
@@ -734,6 +745,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
             number of frames, update <strong>Candidate frames per panel</strong>{" "}
             in Settings first. The video and transcript are kept.
           </p>
+          {previewBusy && <BusySteps steps={PREVIEW_STEPS} active={0} />}
         </ConfirmDialog>
       )}
     </section>

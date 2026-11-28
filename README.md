@@ -123,7 +123,8 @@ a confirmation) and clears everything derived from it.
 ### Previews
 
 1. **Generate previews** builds up to ten cropped candidate frames per panel for
-   every confirmed cut.
+   every confirmed cut. While it runs, the tab shows the current step and the
+   elapsed time.
 2. Check the cuts you want, pick a frame per panel with `‹` / `›`, and use
    **Generate images**.
 3. **Download image** saves one PNG; with several cuts selected it downloads a
@@ -208,8 +209,8 @@ download and no provider call. Front-end tests stub `fetch` and use jsdom.
 - Single user, local only; no authentication, multi-user, or cloud deployment.
 - One active video; a new upload replaces the run and its artifacts.
 - Maximum video length is 300 s by default and cannot exceed 300 s in Settings.
-- Transcription is a blocking request: the UI shows the step and elapsed time,
-  but there is no percentage and no cancel button.
+- Transcription and preview generation are blocking requests: the UI shows the
+  step and elapsed time, but there is no percentage and no cancel button.
 - The agent quality depends on the configured model; provider outages appear as
   errors with a link back to Settings.
 - The first local transcription loads/downloads a Whisper model and runs on CPU,

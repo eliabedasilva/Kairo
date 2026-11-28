@@ -93,7 +93,7 @@ Conventions: one `role="status"` per region for progress and success, `role="ale
 ## Results
 
 - **Python:** `pytest -q` → **230 passed**; `ruff check src tests` → clean.
-- **Front-end:** `npm test --prefix frontend` → **68 passed** (8 files);
+- **Front-end:** `npm test --prefix frontend` → **69 passed** (8 files);
   `npm run build --prefix frontend` (`tsc --noEmit` + Vite) → clean.
 - **Examples:** `docs/examples/` contains the 41-segment transcript, one
   six-panel cut, and the 1080x1620 `C1.png`; `docs/screenshots/` has one
@@ -118,6 +118,19 @@ Conventions: one `role="status"` per region for progress and success, `role="ale
 - **Docs:** `README.md` rewritten; `.env.example` gained
   `KAIRO_MAX_VIDEO_SECONDS`; `tech-stack.md` updated for the stale-output
   cleanup, the state conventions, and the no-browser-e2e decision.
+
+## Addendum (2026-11-28)
+
+Owner request after close: show progress while previews are generated.
+
+- `PreviewsTab` renders `BusySteps` ("Generating candidate frames" plus
+  elapsed seconds) in the generation CTA, in the outdated banner, and in the
+  regenerate dialog while the request runs.
+- No API change: the request stays blocking and only one honest stage is shown,
+  because the back-end does not report per-cut progress.
+- Added a component test with a deferred `POST /api/render/previews` that
+  asserts the step, the elapsed counter, the disabled action, and the success
+  notice for the completed generation. `npm test` → **69 passed**.
 
 ## Known limitations
 - Progress is indeterminate by design; a real percentage would require a job/SSE contract.

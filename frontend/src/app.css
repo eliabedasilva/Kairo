@@ -1038,9 +1038,14 @@ select:focus-visible {
   background: var(--surface);
 }
 
-.previews-cta p {
+.previews-cta > p:not(.banner) {
   margin: 0;
   color: var(--subtle);
+}
+
+.previews-cta .busy-steps {
+  justify-self: stretch;
+  width: 100%;
 }
 
 .previews-banner {
