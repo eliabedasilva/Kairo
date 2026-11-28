@@ -18,6 +18,7 @@ import {
   videoOnlyState,
 } from "../test/fixtures";
 import ChatTab from "./ChatTab";
+import ToastProvider from "../components/ToastProvider";
 
 afterEach(() => {
   cleanup();
@@ -121,7 +122,11 @@ describe("ChatTab", () => {
       return undefined;
     });
 
-    const { container } = render(<ChatTab />);
+    const { container } = render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
     await screen.findByText("Choose a file or drag it here");
 
     chooseFile(container);
@@ -288,7 +293,11 @@ describe("ChatTab", () => {
       return undefined;
     });
 
-    render(<ChatTab />);
+    render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
     const stored = await screen.findByRole("button", {
       name: "Use Video and Transcript Stored",
     });

@@ -17,6 +17,9 @@ Kairo keeps **one active run** at a time:
    frame per panel, render the final 1080x1620 image, and download it.
 3. **Settings** — providers, models, language, render options, and API keys.
 
+Success confirmations appear as toasts in the bottom-right corner; errors and
+contextual warnings stay inline with their retry actions.
+
 Rendering is deterministic and LLM-free: OpenCV extracts the frames, YuNet
 finds faces, and Pillow composes the grid. The agent team only proposes
 transcript fixes, cuts, and panels.

@@ -13,6 +13,7 @@ import {
   testSettings,
 } from "../api";
 import StatusMessage from "../components/StatusMessage";
+import { useToast } from "../components/ToastProvider";
 
 const SECRET_FIELDS = ["openrouter_api_key", "groq_api_key"] as const;
 type SecretField = (typeof SECRET_FIELDS)[number];
@@ -193,6 +194,8 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
   const [results, setResults] = useState<ConnectionTestResponse | null>(null);
   const [dirty, setDirty] = useState(false);
 
+  const { showToast } = useToast();
+
   async function load() {
     setLoadError(null);
     try {
@@ -271,7 +274,7 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
       setClearKeys([]);
       setDirty(false);
       setResults(null);
-      setStatus({ kind: "success", text: "Settings saved." });
+      showToast("Settings saved.");
     } catch (error) {
       setStatus({ kind: "error", text: errorText(error) });
     } finally {

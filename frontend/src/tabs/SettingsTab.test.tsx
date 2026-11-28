@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import SettingsTab from "./SettingsTab";
+import ToastProvider from "../components/ToastProvider";
 import {
   defaultSettings,
   jsonResponse,
@@ -34,7 +35,7 @@ function settingsStub(overrides: Partial<typeof settingsResponse> = {}) {
 }
 
 async function renderLoaded() {
-  render(<SettingsTab />);
+  render(<ToastProvider><SettingsTab /></ToastProvider>);
   await screen.findByLabelText("Local Whisper model");
 }
 
@@ -42,7 +43,7 @@ describe("SettingsTab", () => {
   it("loads settings and never renders a stored key", async () => {
     settingsStub();
 
-    render(<SettingsTab />);
+    render(<ToastProvider><SettingsTab /></ToastProvider>);
 
     expect(
       (await screen.findByLabelText("Local Whisper model")) as HTMLInputElement,
@@ -173,7 +174,7 @@ describe("SettingsTab", () => {
       }),
     );
 
-    render(<SettingsTab />);
+    render(<ToastProvider><SettingsTab /></ToastProvider>);
     await screen.findByLabelText("Local Whisper model");
 
     expect(screen.getByText(/Configured from \.env/)).toBeTruthy();
@@ -188,7 +189,7 @@ describe("SettingsTab", () => {
       ),
     );
 
-    render(<SettingsTab />);
+    render(<ToastProvider><SettingsTab /></ToastProvider>);
 
     expect((await screen.findByRole("alert")).textContent).toContain(
       "Settings failed.",

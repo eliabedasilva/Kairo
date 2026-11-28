@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { clearChat, errorText, getHealth } from "./api";
 import ConfirmDialog from "./components/ConfirmDialog";
 import StatusMessage from "./components/StatusMessage";
+import ToastProvider, { useToast } from "./components/ToastProvider";
 import {
   ChatIcon,
   GearIcon,
@@ -34,6 +35,15 @@ function tabLabel(tab: Tab): string {
 }
 
 export default function App() {
+  return (
+    <ToastProvider>
+      <AppShell />
+    </ToastProvider>
+  );
+}
+
+function AppShell() {
+  const { showToast } = useToast();
   const [apiStatus, setApiStatus] = useState<ApiStatus>("checking");
   const [healthBusy, setHealthBusy] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("chat");
@@ -46,7 +56,6 @@ export default function App() {
   const [chatStarted, setChatStarted] = useState(false);
   const [settingsDirty, setSettingsDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<Tab | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
 
   useEffect(() => {
@@ -75,7 +84,6 @@ export default function App() {
   function applyTab(tab: Tab) {
     setPendingTab(null);
     setActiveTab(tab);
-    setNotice(null);
     setAnnouncement(`${tabLabel(tab)} tab selected.`);
   }
 
@@ -97,7 +105,7 @@ export default function App() {
       await clearChat();
       setClearOpen(false);
       setChatStarted(false);
-      setNotice("Chat cleared. Video and transcript kept.");
+      showToast("Chat cleared. Video and transcript kept.");
       setRefreshVersion((value) => value + 1);
     } catch (error) {
       setClearError(errorText(error));
@@ -216,8 +224,6 @@ export default function App() {
               <code>poetry run kairo-web</code>, then retry.
             </StatusMessage>
           )}
-
-          {notice && <StatusMessage tone="success">{notice}</StatusMessage>}
 
           {activeTab === "chat" && (
             <ChatTab

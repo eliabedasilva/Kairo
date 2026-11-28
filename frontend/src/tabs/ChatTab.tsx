@@ -21,6 +21,7 @@ import BusySteps, {
 } from "../components/BusySteps";
 import ConfirmDialog from "../components/ConfirmDialog";
 import StatusMessage from "../components/StatusMessage";
+import { useToast } from "../components/ToastProvider";
 import type { StatusAction } from "../components/StatusMessage";
 import { ArrowUpIcon, SparkleIcon, UploadIcon } from "../icons";
 
@@ -98,8 +99,9 @@ export default function ChatTab({
   const [sending, setSending] = useState(false);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
   const [sendError, setSendError] = useState<ChatFailure | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+
+  const { showToast } = useToast();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
@@ -142,7 +144,6 @@ export default function ChatTab({
   async function load() {
     setLoading(true);
     setLoadError(null);
-    setSuccess(null);
     try {
       const run = await getState();
       applyState(run);
@@ -186,7 +187,6 @@ export default function ChatTab({
 
   async function saveAndTranscribe(file: File) {
     setActionError(null);
-    setSuccess(null);
     setBusyMode("save");
     try {
       setBusy("upload");
@@ -200,9 +200,7 @@ export default function ChatTab({
       await markChatStarted();
       setConfirm(null);
       setPendingFile(null);
-      setSuccess(
-        `Video saved. Transcript ready (${transcription.state.transcript.segments} segments). Chat started.`,
-      );
+      showToast(`Video saved. Transcript ready (${transcription.state.transcript.segments} segments). Chat started.`);
     } catch (error) {
       setConfirm(null);
       setPendingFile(null);
@@ -216,16 +214,13 @@ export default function ChatTab({
 
   async function transcribeStored() {
     setActionError(null);
-    setSuccess(null);
     setBusyMode("transcribe");
     try {
       setBusy("transcribe");
       const transcription = await transcribeVideo(false);
       applyState(transcription.state);
       await markChatStarted();
-      setSuccess(
-        `Transcript ready (${transcription.state.transcript.segments} segments). Chat started.`,
-      );
+      showToast(`Transcript ready (${transcription.state.transcript.segments} segments). Chat started.`);
     } catch (error) {
       setActionError(describeFailure(error));
       await refreshState();
@@ -237,7 +232,6 @@ export default function ChatTab({
 
   async function retranscribe() {
     setActionError(null);
-    setSuccess(null);
     setBusyMode("transcribe");
     try {
       setBusy("transcribe");
@@ -245,9 +239,7 @@ export default function ChatTab({
       applyState(transcription.state);
       await markChatStarted();
       setConfirm(null);
-      setSuccess(
-        `Transcript replaced (${transcription.state.transcript.segments} segments). Chat started.`,
-      );
+      showToast(`Transcript replaced (${transcription.state.transcript.segments} segments). Chat started.`);
     } catch (error) {
       setConfirm(null);
       setActionError(describeFailure(error));
@@ -260,7 +252,6 @@ export default function ChatTab({
 
   async function useStored() {
     setActionError(null);
-    setSuccess(null);
     setBusyMode("start");
     try {
       await markChatStarted();
@@ -281,7 +272,6 @@ export default function ChatTab({
     setSending(true);
     setSendError(null);
     setActionError(null);
-    setSuccess(null);
     setPendingMessage(text);
     setDraft("");
     try {
@@ -509,8 +499,6 @@ export default function ChatTab({
 
   return (
     <section className="tab-panel chat-active" aria-label="Conversation">
-      {success && <StatusMessage tone="success">{success}</StatusMessage>}
-
       <div
         className="chat-messages"
         role="log"

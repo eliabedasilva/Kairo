@@ -16,6 +16,7 @@ import {
   readyRenderState,
 } from "../test/fixtures";
 import PreviewsTab from "./PreviewsTab";
+import ToastProvider from "../components/ToastProvider";
 
 afterEach(() => {
   cleanup();
@@ -112,7 +113,7 @@ describe("PreviewsTab", () => {
   it("explains the missing prerequisite in order", async () => {
     stubFetch(baseResponder(emptyRenderState));
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
 
     expect(
       await screen.findByText("Upload a video in the Chat tab first."),
@@ -125,7 +126,7 @@ describe("PreviewsTab", () => {
         video: { exists: true },
       }),
     );
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     expect(
       await screen.findByText("Transcribe the video in the Chat tab first."),
     ).toBeTruthy();
@@ -138,7 +139,7 @@ describe("PreviewsTab", () => {
         transcript: { exists: true },
       }),
     );
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     expect(
       await screen.findByText(
         "Confirm the cuts and panels in the Chat tab first.",
@@ -156,7 +157,7 @@ describe("PreviewsTab", () => {
       }),
     );
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
 
     expect(
       await screen.findByText(/No cuts are confirmed yet/),
@@ -175,7 +176,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate previews" }),
     );
@@ -205,13 +206,15 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate previews" }),
     );
 
-    const status = await screen.findByRole("status");
-    expect(status.textContent).toBe("Generating candidate frames");
+    const status = screen
+      .getAllByRole("status")
+      .find((element) => element.textContent === "Generating candidate frames");
+    expect(status).toBeTruthy();
     expect(screen.getByText("0s elapsed")).toBeTruthy();
     expect(
       screen.getByRole("button", { name: "Generating previews…" }),
@@ -235,7 +238,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Regenerate previews" }),
     );
@@ -263,7 +266,7 @@ describe("PreviewsTab", () => {
   it("does not regenerate previews when the dialog is cancelled", async () => {
     const fetchMock = stubFetch(baseResponder(readyRenderState));
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Regenerate previews" }),
     );
@@ -301,7 +304,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Next frame for panel 1" }),
     );
@@ -339,7 +342,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Previous frame for panel 1",
@@ -380,7 +383,7 @@ describe("PreviewsTab", () => {
     });
     const click = stubBrowserDownload();
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate images" }),
     );
@@ -435,7 +438,7 @@ describe("PreviewsTab", () => {
     });
     stubBrowserDownload();
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByLabelText("Include C2 in generation"),
     );
@@ -458,7 +461,7 @@ describe("PreviewsTab", () => {
       }),
     );
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
 
     expect(
       await screen.findByText(/The confirmed cuts changed/),
@@ -488,7 +491,7 @@ describe("PreviewsTab", () => {
       }),
     );
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
 
     const cuts = await screen.findByLabelText("Confirmed cuts");
     expect(within(cuts).getByText("Panels incomplete")).toBeTruthy();
@@ -519,7 +522,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Next frame for panel 1" }),
     );
@@ -542,7 +545,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate images" }),
     );
@@ -574,7 +577,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate previews" }),
     );
@@ -612,7 +615,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Generate images" }),
     );
@@ -653,7 +656,7 @@ describe("PreviewsTab", () => {
       return undefined;
     });
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     fireEvent.click(
       await screen.findByRole("button", { name: "Download image" }),
     );
@@ -667,7 +670,7 @@ describe("PreviewsTab", () => {
   it("replaces a broken candidate image with a placeholder", async () => {
     stubFetch(baseResponder(readyRenderState));
 
-    render(<PreviewsTab />);
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
     const image = await screen.findByAltText("C1 panel 1, frame 1");
 
     fireEvent.error(image);

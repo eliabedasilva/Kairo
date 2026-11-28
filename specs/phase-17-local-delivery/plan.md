@@ -93,8 +93,9 @@ Conventions: one `role="status"` per region for progress and success, `role="ale
 ## Results
 
 - **Python:** `pytest -q` → **230 passed**; `ruff check src tests` → clean.
-- **Front-end:** `npm test --prefix frontend` → **69 passed** (8 files);
-  `npm run build --prefix frontend` (`tsc --noEmit` + Vite) → clean.
+- **Front-end:** `npm test --prefix frontend` → **69 passed at close; 74 after
+  the toast addendum** (9 files); `npm run build --prefix frontend`
+  (`tsc --noEmit` + Vite) → clean.
 - **Examples:** `docs/examples/` contains the 41-segment transcript, one
   six-panel cut, and the 1080x1620 `C1.png`; `docs/screenshots/` has one
   capture per tab, produced against a throwaway data root with the keys unset
@@ -131,6 +132,25 @@ Owner request after close: show progress while previews are generated.
 - Added a component test with a deferred `POST /api/render/previews` that
   asserts the step, the elapsed counter, the disabled action, and the success
   notice for the completed generation. `npm test` → **69 passed**.
+
+## Addendum 2 (2026-11-28) — Toast feedback
+
+Owner request: move success/confirmation feedback from inline banners to toasts
+across the front-end.
+
+- Added `ToastProvider` + `useToast`: bottom-right stack, at most 3, 5 s
+  auto-dismiss, hover/focus pause, dismiss button, and a polite live region.
+  Without a provider the hook is a no-op so tabs stay renderable in isolation.
+- Success/confirmation messages now use toasts: Clear, video/transcript ready,
+  previews ready, all images generated, download complete, and Settings saved.
+- Failures and contextual warnings stay inline: load errors with retry,
+  provider errors with **Open Settings**, download/selection errors, outdated
+  or incomplete panels, and per-cut failures.
+- Partial generation ("Generated 1 of 2 images…") stays inline because it
+  carries the failure path; a fully successful generation becomes a toast.
+- Tests: new `ToastProvider` suite covers show/dismiss, the 5 s timer, hover
+  pause, the three-toast limit, and the no-provider fallback; tab tests render
+  with the provider. `npm test` → **74 passed**; `npm run build` clean.
 
 ## Known limitations
 - Progress is indeterminate by design; a real percentage would require a job/SSE contract.

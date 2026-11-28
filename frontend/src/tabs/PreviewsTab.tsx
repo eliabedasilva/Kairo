@@ -15,6 +15,7 @@ import {
 import ConfirmDialog from "../components/ConfirmDialog";
 import BusySteps from "../components/BusySteps";
 import StatusMessage from "../components/StatusMessage";
+import { useToast } from "../components/ToastProvider";
 
 const STATUS_LABELS: Record<RenderCutStatus, string> = {
   incomplete: "Panels incomplete",
@@ -111,8 +112,6 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   const [previewBusy, setPreviewBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [generationSummary, setGenerationSummary] =
     useState<GenerationSummary | null>(null);
   const [generating, setGenerating] = useState<Set<string>>(new Set());
@@ -123,6 +122,8 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [activeCutId, setActiveCutId] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
+
+  const { showToast } = useToast();
 
   function applyState(next: RenderState, resetChecks = false) {
     setState(next);
@@ -180,7 +181,6 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   async function handleGeneratePreviews(): Promise<boolean> {
     setPreviewBusy(true);
     setPreviewError(null);
-    setNotice(null);
     setSelectionError(null);
     setGenerationSummary(null);
     try {
@@ -195,7 +195,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
           ),
         0,
       );
-      setNotice(
+      showToast(
         `Previews ready: ${count(next.cuts.length, "cut", "cuts")}, ${count(frames, "candidate frame", "candidate frames")}.`,
       );
       return true;
@@ -219,7 +219,6 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     }
     setSelectionError(null);
     setDownloadError(null);
-    setDownloadNotice(null);
     setGenerationSummary(null);
     setGenerating(new Set(targets.map((cut) => cut.cut_id)));
 
@@ -251,7 +250,13 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
         });
       }
     }
-    setGenerationSummary({ ok, failed, total: targets.length });
+    const summary: GenerationSummary = { ok, failed, total: targets.length };
+    if (failed > 0) {
+      setGenerationSummary(summary);
+    } else {
+      setGenerationSummary(null);
+      showToast(summaryText(summary));
+    }
   }
 
   async function handleShift(
@@ -269,7 +274,6 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     setSelectionBusy(key);
     setSelectionError(null);
     setGenerationSummary(null);
-    setDownloadNotice(null);
     try {
       applyState(
         await selectCandidate(cut.cut_id, panel.panel_index, next),
@@ -302,10 +306,9 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     }
     setDownloading(true);
     setDownloadError(null);
-    setDownloadNotice(null);
     try {
       const filename = await downloadRender(ids);
-      setDownloadNotice(`Downloaded ${filename}.`);
+      showToast(`Downloaded ${filename}.`);
     } catch (error) {
       setDownloadError(errorText(error));
     } finally {
@@ -396,8 +399,6 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
       {selectionError && (
         <StatusMessage tone="error">{selectionError}</StatusMessage>
       )}
-
-      {notice && <StatusMessage tone="success">{notice}</StatusMessage>}
 
       {loading && !state && (
         <StatusMessage tone="info">Loading previews…</StatusMessage>
@@ -707,10 +708,6 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                     >
                       {summaryText(generationSummary)}
                     </StatusMessage>
-                  )}
-
-                  {downloadNotice && (
-                    <StatusMessage tone="success">{downloadNotice}</StatusMessage>
                   )}
 
                   {downloadError && (
