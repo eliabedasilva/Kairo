@@ -18,7 +18,7 @@ DEFAULT_LANGUAGE = "en"
 
 DEFAULT_RENDER_CANDIDATE_COUNT = 5
 DEFAULT_RENDER_PREVIEW_SIZE = 540
-DEFAULT_MAX_VIDEO_SECONDS = 300
+DEFAULT_MAX_VIDEO_SECONDS = 600
 
 DEFAULT_LLM_PROVIDER = "openrouter"
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b-cloud"
@@ -45,7 +45,7 @@ class Settings(BaseModel):
 
     render_candidate_count: int = Field(default=DEFAULT_RENDER_CANDIDATE_COUNT, ge=1, le=10)
     render_preview_size: int = Field(default=DEFAULT_RENDER_PREVIEW_SIZE, ge=64, le=1080)
-    max_video_seconds: int = Field(default=DEFAULT_MAX_VIDEO_SECONDS, ge=1, le=300)
+    max_video_seconds: int = Field(default=DEFAULT_MAX_VIDEO_SECONDS, ge=1, le=600)
 
     llm_provider: Literal["ollama", "openrouter", "groq"] = DEFAULT_LLM_PROVIDER
     ollama_model: str = Field(default=DEFAULT_OLLAMA_MODEL, min_length=1)
