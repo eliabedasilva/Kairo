@@ -52,7 +52,7 @@ def api(tmp_path: Path) -> ApiHarness:
         return [{"start": 0.0, "end": 2.0, "text": "hello"}]
 
     def fake_probe(path):
-        duration = 400.0 if Path(path).read_bytes() == b"long" else 42.0
+        duration = 700.0 if Path(path).read_bytes() == b"long" else 42.0
         return VideoInfo(duration=float(duration), width=1280, height=720)
 
     workspace = RunWorkspace(

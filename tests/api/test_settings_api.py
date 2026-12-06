@@ -94,7 +94,7 @@ def test_put_settings_empty_key_keeps_stored_and_clear_removes(api):
         {"transcribe_provider": "whisper"},
         {"render_candidate_count": 11},
         {"render_preview_size": 0},
-        {"max_video_seconds": 301},
+        {"max_video_seconds": 601},
         {"whisper_model": ""},
     ],
 )

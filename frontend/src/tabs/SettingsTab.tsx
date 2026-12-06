@@ -70,8 +70,8 @@ export function validateSettings(values: SettingsValues): FieldErrors {
     errors.render_preview_size = "Use a whole number from 64 to 1080.";
   }
   const seconds = values.max_video_seconds;
-  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 300) {
-    errors.max_video_seconds = "Use a whole number from 1 to 300.";
+  if (!Number.isInteger(seconds) || seconds < 1 || seconds > 600) {
+    errors.max_video_seconds = "Use a whole number from 1 to 600.";
   }
   return errors;
 }
@@ -524,7 +524,7 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
             label="Maximum video length (s)"
             value={form.max_video_seconds}
             min={1}
-            max={300}
+            max={600}
             error={errors.max_video_seconds}
             onChange={(value) => update("max_video_seconds", value)}
           />

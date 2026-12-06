@@ -103,6 +103,26 @@ describe("SettingsTab", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("accepts 600 seconds of video and blocks values above it", async () => {
+    settingsStub();
+
+    await renderLoaded();
+    const input = screen.getByLabelText("Maximum video length (s)");
+    const save = screen.getByRole("button", {
+      name: "Save settings",
+    }) as HTMLButtonElement;
+
+    fireEvent.change(input, { target: { value: "600" } });
+    expect(
+      screen.queryByText("Use a whole number from 1 to 600."),
+    ).toBeNull();
+    expect(save.disabled).toBe(false);
+
+    fireEvent.change(input, { target: { value: "601" } });
+    expect(screen.getByText("Use a whole number from 1 to 600.")).toBeTruthy();
+    expect(save.disabled).toBe(true);
+  });
+
   it("tests the draft settings and shows both check results", async () => {
     let testBody: Record<string, unknown> | null = null;
     stubFetch((url, init) => {

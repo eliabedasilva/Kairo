@@ -69,7 +69,7 @@ Open **Settings**. Everything there is saved to `data/settings.json`:
 |---|---|
 | LLM | OpenRouter, Groq, or Ollama; the model per provider |
 | Transcription | Local Whisper (CPU) or Groq; model and language |
-| Render | Candidate frames per panel (1–10), preview size (64–1080 px), maximum video length (1–300 s) |
+| Render | Candidate frames per panel (1–10), preview size (64–1080 px), maximum video length (1–600 s) |
 
 Use **Test connection** to check the LLM and transcription providers with the
 draft values before saving.
@@ -96,7 +96,7 @@ draft values before saving.
 | `KAIRO_LANGUAGE` | `en` |
 | `KAIRO_RENDER_CANDIDATE_COUNT` | `5` |
 | `KAIRO_RENDER_PREVIEW_SIZE` | `540` |
-| `KAIRO_MAX_VIDEO_SECONDS` | `300` |
+| `KAIRO_MAX_VIDEO_SECONDS` | `600` |
 | `KAIRO_LLM_PROVIDER` | `openrouter` |
 | `KAIRO_OLLAMA_MODEL` | `gpt-oss:120b-cloud` |
 | `KAIRO_OPENROUTER_MODEL` | `baidu/ernie-5.5-flash-preview:free` |
@@ -211,7 +211,9 @@ download and no provider call. Front-end tests stub `fetch` and use jsdom.
 
 - Single user, local only; no authentication, multi-user, or cloud deployment.
 - One active video; a new upload replaces the run and its artifacts.
-- Maximum video length is 300 s by default and cannot exceed 300 s in Settings.
+- Maximum video length is 600 s by default and cannot exceed 600 s in Settings.
+  Longer transcripts also mean more tokens for the agent team; very long videos
+  can be slow to transcribe and expensive to review.
 - Transcription and preview generation are blocking requests: the UI shows the
   step and elapsed time, but there is no percentage and no cancel button.
 - The agent quality depends on the configured model; provider outages appear as
@@ -231,7 +233,7 @@ download and no provider call. Front-end tests stub `fetch` and use jsdom.
 | `The front-end build is missing.` | `npm ci --prefix frontend` then `npm run build --prefix frontend` |
 | App says the local server is not responding | Start `poetry run kairo-web`; use **Retry** in the banner |
 | `ffmpeg` not found or transcription fails immediately | Install FFmpeg and make sure `ffmpeg` is on `PATH` |
-| `video is …s; the maximum is …s` | Shorten the clip or raise **Maximum video length** (up to 300 s) |
+| `video is …s; the maximum is …s` | Shorten the clip or raise **Maximum video length** (up to 600 s) |
 | `unsupported video format` | Use MP4, MOV, MKV, AVI, or WebM |
 | `Transcription failed. Check the provider settings` | Fix the model/key in Settings and run **Test connection** |
 | `The chat provider failed` | Check the LLM provider, model, key, and `OLLAMA_HOST`; then retry |
