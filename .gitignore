@@ -39,6 +39,9 @@ settings.json
 # Experimentos locais
 experiments/
 
+# Material local de apresentação
+presentation/
+
 # Modelos locais
 models/
 *.bin
