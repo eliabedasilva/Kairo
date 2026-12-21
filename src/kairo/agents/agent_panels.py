@@ -12,7 +12,9 @@ from pathlib import Path
 
 from agno.agent import Agent
 
+from kairo.agents.formatters import format_panels_table
 from kairo.agents.prompts import (
+    NEXT_STEP_AFTER_PANELS,
     PANELS_AGENT_INSTRUCTIONS,
     PANELS_AGENT_NAME,
     PANELS_AGENT_ROLE,
@@ -412,6 +414,9 @@ def build_panels_tools(
     if not state.panels_path.is_file():
         _write_json(state.panels_path, [])
 
+    def _persisted_panels_table() -> str:
+        return format_panels_table(_load_panel_candidates(state.candidates_path))
+
     def propose_panels(cut_id: str, panel_ranges: list[list[int]], why: str) -> str:
         """Register a proposed 6-panel grid (P1-P6) for a finalized cut.
 
@@ -456,10 +461,10 @@ def build_panels_tools(
         )
         state.finalized = False
         _persist_candidates(state)
-        summary = ", ".join(
-            f"P{p['panel_index']}[{p['start_segment']}-{p['end_segment']}]" for p in derived
+        return (
+            f"Proposed 6 panels for {cut['id']}\n\n"
+            f"{_persisted_panels_table()}"
         )
-        return f"Proposed 6 panels for {cut['id']}: {summary}"
 
     def update_panel(
         cut_id: str,
@@ -513,7 +518,8 @@ def build_panels_tools(
         updated = derived[idx - 1]
         return (
             f"Updated {cut['id']} P{idx} to segments "
-            f"{updated['start_segment']}-{updated['end_segment']} ({cleaned_reason})"
+            f"{updated['start_segment']}-{updated['end_segment']} ({cleaned_reason})\n\n"
+            f"{_persisted_panels_table()}"
         )
 
     def decide_panels(cut_id: str, decision: str, reason: str) -> str:
@@ -539,7 +545,10 @@ def build_panels_tools(
         candidate["decision_reason"] = cleaned_reason
         state.finalized = False
         _persist_candidates(state)
-        return f"{cleaned_decision.title()} panels for {candidate['cut_id']} ({cleaned_reason})"
+        return (
+            f"{cleaned_decision.title()} panels for {candidate['cut_id']} "
+            f"({cleaned_reason})\n\n{_persisted_panels_table()}"
+        )
 
     def create_panels(cut_id: str, panel_ranges: list[list[int]], reason: str) -> str:
         """Register a confirmed 6-panel grid that the user explicitly specified.
@@ -583,7 +592,10 @@ def build_panels_tools(
             state.candidates.append(entry)
         state.finalized = False
         _persist_candidates(state)
-        return f"Created and confirmed 6 panels for {cut['id']} as requested: {cleaned_reason}"
+        return (
+            f"Created and confirmed 6 panels for {cut['id']} as requested: "
+            f"{cleaned_reason}\n\n{_persisted_panels_table()}"
+        )
 
     def finalize_panels() -> str:
         """Write `panels.json` from the panel sets the user confirmed.
@@ -602,7 +614,10 @@ def build_panels_tools(
         _persist_panels(state)
         state.finalized = True
         ids = ", ".join(c["cut_id"] for c in sorted(confirmed, key=lambda c: c["start_segment"]))
-        return f"Finalized panels for {len(confirmed)} cut(s): {ids} -> {state.panels_path}"
+        return (
+            f"Finalized panels for {len(confirmed)} cut(s): {ids}\n\n"
+            f"{_persisted_panels_table()}\n\n{NEXT_STEP_AFTER_PANELS}"
+        )
 
     tools: dict[str, Callable[..., str]] = {
         "propose_panels": propose_panels,

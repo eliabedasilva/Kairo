@@ -14,10 +14,10 @@
 ## Fase 2 — Comportamento dos agentes
 **Objetivo:** fazer os agentes entregarem o artefato atualizado após cada alteração e guiarem o usuário pelo workflow sem expor detalhes internos.
 
-- [ ] todos os agentes devolvem o artefato atualizado em tabela markdown após salvar alterações (transcrição, cortes e painéis)
-- [ ] remover menções a nomes e detalhes de tools das respostas dos agentes
-- [ ] orientar o próximo passo do workflow ao concluir uma etapa (ex.: revisão concluída → iniciar cortes)
-- [ ] cobrir os novos comportamentos com testes usando agentes/fakes
+- [x] todos os agentes devolvem o artefato atualizado em tabela markdown após salvar alterações (transcrição, cortes e painéis)
+- [x] remover menções a nomes e detalhes de tools das respostas dos agentes
+- [x] orientar o próximo passo do workflow ao concluir uma etapa (ex.: revisão concluída → iniciar cortes)
+- [x] cobrir os novos comportamentos com testes usando agentes/fakes
 
 **Definição de concluída:** após cada alteração salva o agente exibe a tabela atualizada do artefato e, ao fechar a etapa, indica o próximo passo sem citar tools.
 

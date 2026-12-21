@@ -12,7 +12,9 @@ from pathlib import Path
 
 from agno.agent import Agent
 
+from kairo.agents.formatters import format_transcript_table
 from kairo.agents.prompts import (
+    NEXT_STEP_AFTER_REVIEW,
     TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS,
     TRANSCRIPT_REVIEW_AGENT_NAME,
     TRANSCRIPT_REVIEW_AGENT_ROLE,
@@ -185,6 +187,13 @@ def build_transcript_tools(
         _persist_suggestions(state)
         _persist_reviewed(state)
 
+    def _persisted_transcript_table() -> str:
+        reviewed = load_transcript_file(state.reviewed_path)
+        return format_transcript_table(rehydrate_segments(initial_segments, reviewed))
+
+    def _pending_suggestions() -> int:
+        return sum(1 for suggestion in state.suggestions if suggestion["status"] == "pending")
+
     def propose_edit(segment_id: int, proposed_text: str, reason: str) -> str:
         """Register a suggested text correction for a single transcript segment.
 
@@ -228,7 +237,8 @@ def build_transcript_tools(
         _persist_suggestions(state)
         return (
             f"Proposed edit {suggestion_id} on segment {segment_id}: "
-            f"'{current['text']}' -> '{cleaned_text}' (reason: {cleaned_reason})"
+            f"'{current['text']}' -> '{cleaned_text}' (reason: {cleaned_reason})\n\n"
+            f"{_persisted_transcript_table()}"
         )
 
     def propose_deletion(segment_id: int, reason: str) -> str:
@@ -269,7 +279,8 @@ def build_transcript_tools(
         _persist_suggestions(state)
         return (
             f"Proposed deletion {suggestion_id} of segment {segment_id} "
-            f"('{current['text']}') (reason: {cleaned_reason})"
+            f"('{current['text']}') (reason: {cleaned_reason})\n\n"
+            f"{_persisted_transcript_table()}"
         )
 
     def reject_suggestion(suggestion_id: str) -> str:
@@ -287,9 +298,16 @@ def build_transcript_tools(
         suggestion = _find_suggestion(state, str(suggestion_id).strip())
         if suggestion["status"] != "pending":
             raise ValueError(f"suggestion {suggestion_id} is not pending")
+        pending_before = _pending_suggestions()
         suggestion["status"] = "rejected"
         _persist_suggestions(state)
-        return f"Rejected {suggestion_id} on segment {suggestion['segment_id']}"
+        message = (
+            f"Rejected {suggestion_id} on segment {suggestion['segment_id']}\n\n"
+            f"{_persisted_transcript_table()}"
+        )
+        if pending_before > 0 and _pending_suggestions() == 0:
+            message += f"\n\n{NEXT_STEP_AFTER_REVIEW}"
+        return message
 
     def apply_change(
         segment_id: int,
@@ -323,6 +341,7 @@ def build_transcript_tools(
                 exact requested text for an edit, or omit it for a deletion.
         """
         _require_active_segment(state, segment_id)
+        pending_before = _pending_suggestions()
         cleaned_reason = _require_reason(reason)
         cleaned_source = str(source).strip()
         supplied_text = None if new_text is None else str(new_text).strip()
@@ -373,10 +392,13 @@ def build_transcript_tools(
         _persist_suggestions(state)
         _persist_reviewed(state)
         action = "deleted" if is_delete else f"updated to '{cleaned_text}'"
-        return (
-            f"Applied {suggestion_id}: segment {segment_id} {action} "
-            f"(source: {cleaned_source}, reason: {cleaned_reason})"
+        message = (
+            f"Applied {suggestion_id}: segment {segment_id} {action}\n\n"
+            f"{_persisted_transcript_table()}"
         )
+        if pending_before > 0 and _pending_suggestions() == 0:
+            message += f"\n\n{NEXT_STEP_AFTER_REVIEW}"
+        return message
 
     tools: dict[str, Callable[..., str]] = {
         "propose_edit": propose_edit,

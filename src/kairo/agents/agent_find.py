@@ -12,10 +12,12 @@ from pathlib import Path
 
 from agno.agent import Agent
 
+from kairo.agents.formatters import format_cuts_table
 from kairo.agents.prompts import (
     FIND_AGENT_INSTRUCTIONS,
     FIND_AGENT_NAME,
     FIND_AGENT_ROLE,
+    NEXT_STEP_AFTER_CUTS,
 )
 from kairo.config.providers import build_model
 from kairo.transcript.segments import (
@@ -247,6 +249,9 @@ def build_find_tools(
     if not state.cuts_path.is_file():
         _write_json(state.cuts_path, [])
 
+    def _persisted_cuts_table() -> str:
+        return format_cuts_table(_load_candidates(state.candidates_path))
+
     def propose_cut(
         start_segment: int,
         end_segment: int,
@@ -304,7 +309,8 @@ def build_find_tools(
         _persist_candidates(state)
         return (
             f"Proposed {cut_id} (segments {start_segment}-{end_segment}, "
-            f"{round(fields['end'] - fields['start'], 2)}s): {cleaned_title!r}"
+            f"{round(fields['end'] - fields['start'], 2)}s): {cleaned_title!r}\n\n"
+            f"{_persisted_cuts_table()}"
         )
 
     def update_cut(cut_id: str, start_segment: int, end_segment: int, reason: str) -> str:
@@ -343,7 +349,10 @@ def build_find_tools(
         )
         state.finalized = False
         _persist_candidates(state)
-        return f"Updated {cut_id} to segments {start_segment}-{end_segment} ({cleaned_reason})"
+        return (
+            f"Updated {cut_id} to segments {start_segment}-{end_segment} ({cleaned_reason})\n\n"
+            f"{_persisted_cuts_table()}"
+        )
 
     def decide_cut(cut_id: str, decision: str, reason: str) -> str:
         """Record the user's decision about a candidate: confirmed or discarded.
@@ -370,7 +379,8 @@ def build_find_tools(
         _persist_candidates(state)
         return (
             f"{cleaned_decision.title()} {cut_id} "
-            f"(segments {candidate['start_segment']}-{candidate['end_segment']})"
+            f"(segments {candidate['start_segment']}-{candidate['end_segment']})\n\n"
+            f"{_persisted_cuts_table()}"
         )
 
     def create_cut(start_segment: int, end_segment: int, reason: str) -> str:
@@ -415,7 +425,8 @@ def build_find_tools(
         _persist_candidates(state)
         return (
             f"Created and confirmed {cut_id} (segments {start_segment}-{end_segment}) "
-            f"as requested: {cleaned_reason}"
+            f"as requested: {cleaned_reason}\n\n"
+            f"{_persisted_cuts_table()}"
         )
 
     def finalize_cuts() -> str:
@@ -435,7 +446,10 @@ def build_find_tools(
         _persist_cuts(state)
         state.finalized = True
         ids = ", ".join(c["id"] for c in sorted(confirmed, key=lambda c: c["start_segment"]))
-        return f"Finalized {len(confirmed)} cut(s): {ids} -> {state.cuts_path}"
+        return (
+            f"Finalized {len(confirmed)} cut(s): {ids}\n\n"
+            f"{_persisted_cuts_table()}\n\n{NEXT_STEP_AFTER_CUTS}"
+        )
 
     tools: dict[str, Callable[..., str]] = {
         "propose_cut": propose_cut,
