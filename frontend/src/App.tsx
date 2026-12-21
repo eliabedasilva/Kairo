@@ -116,7 +116,7 @@ function AppShell() {
   }
 
   return (
-    <div className="app-shell" data-collapsed={collapsed}>
+    <div className="app-shell" data-collapsed={collapsed} data-tab={activeTab}>
       {collapsed && (
         <button
           type="button"

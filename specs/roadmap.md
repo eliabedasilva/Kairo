@@ -3,11 +3,11 @@
 ## Fase 1 — UI: correções e refinamento visual
 **Objetivo:** corrigir os incômodos visuais do app e aplicar uma identidade mais branda e harmônica nos dois temas.
 
-- [ ] corrigir o salto de layout do conteúdo ao abrir/fechar o menu lateral
-- [ ] adicionar scroll vertical às tabelas markdown do chat, preservando o scroll horizontal
-- [ ] aplicar paletas mais brandas e harmônicas para os temas claro e escuro
-- [ ] revisar layout e tipografia (espaçamentos, hierarquia e consistência entre abas)
-- [ ] validar contraste e cobrir as mudanças com testes de componente
+- [x] corrigir o salto de layout do conteúdo ao abrir/fechar o menu lateral
+- [x] adicionar scroll vertical às tabelas markdown do chat, preservando o scroll horizontal
+- [x] aplicar paletas mais brandas e harmônicas para os temas claro e escuro
+- [x] revisar layout e tipografia (espaçamentos, hierarquia e consistência entre abas)
+- [x] validar contraste e cobrir as mudanças com testes de componente
 
 **Definição de concluída:** o menu lateral abre e fecha sem deslocar o conteúdo, tabelas grandes rolam dentro do chat e os dois temas usam a nova paleta com contraste adequado.
 
