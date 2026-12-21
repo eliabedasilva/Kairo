@@ -386,6 +386,36 @@ describe("ChatTab", () => {
     expect(link.getAttribute("target")).toBe("_blank");
   });
 
+  it("wraps markdown tables in the scroll container", async () => {
+    const history: ChatHistoryResponse = {
+      messages: [
+        {
+          role: "assistant",
+          content:
+            "| Segment | Text |\n| --- | --- |\n| 1 | Hello |\n| 2 | World |",
+          created_at: null,
+        },
+      ],
+    };
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse(history);
+      }
+      return undefined;
+    });
+
+    render(<ChatTab />);
+
+    const table = await screen.findByRole("table");
+    const wrapper = table.parentElement;
+    expect(wrapper?.classList.contains("table-scroll")).toBe(true);
+    expect(wrapper?.querySelectorAll("table")).toHaveLength(1);
+  });
+
   it("loads the persisted conversation when the chat is started", async () => {
     stubFetch((url, init) => {
       const method = init?.method ?? "GET";

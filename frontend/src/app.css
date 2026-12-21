@@ -250,7 +250,7 @@ select:focus-visible {
   display: flex;
   justify-content: center;
   margin-left: var(--sidebar-width);
-  padding: clamp(1.25rem, 4vw, 2.5rem) clamp(1rem, 4vw, 2.5rem) 4rem;
+  padding: clamp(4.25rem, 8vw, 5rem) clamp(1rem, 4vw, 2.5rem) 4rem;
   transition: margin-left 180ms ease;
 }
 
@@ -263,7 +263,6 @@ select:focus-visible {
 
 .app-shell[data-collapsed="true"] .app-main {
   margin-left: 0;
-  padding-top: clamp(4.25rem, 8vw, 5rem);
 }
 
 .tab-panel {
@@ -965,7 +964,27 @@ select:focus-visible {
 
 .table-scroll {
   margin: 0 0 0.75rem;
-  overflow-x: auto;
+  max-height: 20rem;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.6rem;
+  background: var(--surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.table-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.table-scroll::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+
+.table-scroll::-webkit-scrollbar-button {
+  display: none;
 }
 
 .message-markdown th,

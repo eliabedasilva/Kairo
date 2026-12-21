@@ -154,6 +154,7 @@ describe("App", () => {
 
     render(<App />);
     const shell = document.querySelector(".app-shell")!;
+    const main = document.querySelector(".app-main")!;
     expect(shell.getAttribute("data-collapsed")).toBe("false");
 
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
@@ -169,6 +170,7 @@ describe("App", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Expand sidebar" }));
     expect(shell.getAttribute("data-collapsed")).toBe("false");
+    expect(document.querySelector(".app-main")).toBe(main);
     expect(
       document.getElementById("app-sidebar")!.hasAttribute("inert"),
     ).toBe(false);
