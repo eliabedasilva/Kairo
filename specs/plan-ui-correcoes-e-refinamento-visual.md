@@ -24,20 +24,20 @@ Objetivo da fase: corrigir os incômodos visuais do app e aplicar uma identidade
 ## Task Group 3 — Paletas dos dois temas
 **Objetivo:** aplicar paletas mais brandas e harmônicas para claro e escuro.
 
-- [ ] revisar os tokens de `:root`/`[data-theme="dark"]` e `[data-theme="light"]` em `frontend/src/app.css` (superfícies, bordas, texto, acento, foco, sucesso e erro)
-- [ ] substituir cores fixas (`brand-text`, `unsaved-badge`, `field-error`, overlays e controles de preview) por tokens
-- [ ] garantir contraste legível dos textos e estados de foco/erro nos dois temas
-- [ ] cobrir a troca de tema em teste de componente
+- [x] revisar os tokens de `:root`/`[data-theme="dark"]` e `[data-theme="light"]` em `frontend/src/app.css` (superfícies, bordas, texto, acento, foco, sucesso e erro)
+- [x] substituir cores fixas (`brand-text`, `unsaved-badge`, `field-error`, overlays e controles de preview) por tokens
+- [x] garantir contraste legível dos textos e estados de foco/erro nos dois temas
+- [x] cobrir a troca de tema em teste de componente
 
 **Definição de concluída:** os dois temas usam apenas tokens da nova paleta, com contraste adequado para texto e estados.
 
 ## Task Group 4 — Layout, tipografia e validação
 **Objetivo:** harmonizar espaçamento, hierarquia e tipografia entre as abas e fechar a fase com tudo verde.
 
-- [ ] revisar escala tipográfica e espaçamentos das abas Chat, Previews e Settings em `frontend/src/app.css`
-- [ ] alinhar botões, campos, banners, toasts e diálogos à nova hierarquia
-- [ ] ajustar os testes de componente afetados
-- [ ] rodar `npm --prefix frontend test` e `npm --prefix frontend run build` com tudo verde
-- [ ] validar visualmente os dois temas em desktop e mobile
+- [x] revisar escala tipográfica e espaçamentos das abas Chat, Previews e Settings em `frontend/src/app.css`
+- [x] alinhar botões, campos, banners, toasts e diálogos à nova hierarquia
+- [x] ajustar os testes de componente afetados
+- [x] rodar `npm --prefix frontend test` e `npm --prefix frontend run build` com tudo verde
+- [x] validar visualmente os dois temas em desktop e mobile
 
 **Definição de concluída:** as três abas compartilham a mesma escala tipográfica e espaçamento nos dois temas, com testes e build verdes.

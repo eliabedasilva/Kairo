@@ -85,6 +85,9 @@ describe("App", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Previews" }));
 
+    expect(document.querySelector(".app-shell")!.getAttribute("data-tab")).toBe(
+      "previews",
+    );
     expect(screen.getByRole("heading", { name: "Previews" })).toBeTruthy();
     expect(
       await screen.findByText("Upload a video in the Chat tab first."),
