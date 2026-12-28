@@ -209,6 +209,13 @@ def format_candidate_context(state: _FindState) -> str:
             "Use `update_cut` only on proposed cuts, `decide_cut` for the user's decision, "
             "and `finalize_cuts` when the user agrees."
         )
+        lines.extend(
+            [
+                "",
+                "CUTS TABLE (present this exact markdown table when the user asks to see the cuts):",
+                format_cuts_table(state.candidates),
+            ]
+        )
     else:
         lines.append(
             "No cuts exist yet. Propose 1-5 cuts with `propose_cut` and wait for the user's "

@@ -11,7 +11,7 @@ from kairo.config.settings import (
     load_settings,
 )
 
-DEFAULT_MAX_TOKENS = 4096
+DEFAULT_MAX_TOKENS = 16384
 
 __all__ = [
     "DEFAULT_GROQ_MODEL",
@@ -49,6 +49,7 @@ def build_model(
             api_key=api_key,
             temperature=temperature,
             max_tokens=max_tokens,
+            reasoning_effort="low",
         )
     if resolved_provider == "groq":
         from agno.models.groq import Groq

@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 import kairo.config.providers as pmod
-from kairo.config.providers import build_model
+from kairo.config.providers import DEFAULT_MAX_TOKENS, build_model
 from kairo.config.settings import Settings, save_settings
 
 
@@ -25,6 +25,20 @@ def test_build_model_groq_requires_key(monkeypatch):
     monkeypatch.setattr(pmod, "load_settings", lambda: Settings(groq_api_key=None))
     with pytest.raises(ValueError):
         build_model("groq")
+
+
+def test_build_model_openrouter_uses_large_budget_and_low_reasoning():
+    model = build_model(
+        "openrouter",
+        settings=Settings(
+            openrouter_api_key="test-key",
+            openrouter_model="test/model:free",
+        ),
+    )
+    assert DEFAULT_MAX_TOKENS == 16384
+    assert model.id == "test/model:free"
+    assert model.max_tokens == DEFAULT_MAX_TOKENS
+    assert model.reasoning_effort == "low"
 
 
 def test_build_model_ollama_uses_env_model(tmp_path: Path, monkeypatch):

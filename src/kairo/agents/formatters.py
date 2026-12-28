@@ -6,6 +6,7 @@ from typing import Any
 __all__ = [
     "format_cuts_table",
     "format_panels_table",
+    "format_suggestions_table",
     "format_transcript_table",
 ]
 
@@ -72,6 +73,28 @@ def format_transcript_table(
         for segment_id, segment in entries
     ]
     return _table(["segment_id", "start", "end", "text"], rows)
+
+
+def format_suggestions_table(suggestions: Sequence[dict[str, Any]]) -> str:
+    """Format persisted transcript review suggestions as a markdown table."""
+    rows: list[list[object]] = []
+    for suggestion in suggestions:
+        action = str(suggestion.get("type") or "")
+        proposed_text = suggestion.get("proposed_text")
+        rows.append(
+            [
+                suggestion.get("id", ""),
+                suggestion.get("segment_id", ""),
+                action,
+                proposed_text if proposed_text is not None else "",
+                suggestion.get("reason") or "",
+                suggestion.get("status") or "",
+            ]
+        )
+    return _table(
+        ["suggestion_id", "segment_id", "action", "proposed_text", "reason", "status"],
+        rows,
+    )
 
 
 def format_cuts_table(candidates: Sequence[dict[str, Any]]) -> str:

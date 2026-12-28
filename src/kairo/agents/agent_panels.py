@@ -357,6 +357,13 @@ def format_panels_context(state: _PanelsState) -> str:
                     f"    P{p['panel_index']}: segments {p['start_segment']}-{p['end_segment']} "
                     f"({p['start']:.2f}s-{p['end']:.2f}s, {p['words']}w) -> {p['text']!r}"
                 )
+        lines.extend(
+            [
+                "",
+                "PANELS TABLE (present this exact markdown table when the user asks to see the panels):",
+                format_panels_table(state.candidates),
+            ]
+        )
         confirmed = sum(1 for c in state.candidates if c["status"] == "confirmed")
         lines.append(
             f"Confirmed cut panel sets ready to finalize: {confirmed}. "

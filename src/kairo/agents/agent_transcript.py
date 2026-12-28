@@ -12,7 +12,7 @@ from pathlib import Path
 
 from agno.agent import Agent
 
-from kairo.agents.formatters import format_transcript_table
+from kairo.agents.formatters import format_suggestions_table, format_transcript_table
 from kairo.agents.prompts import (
     NEXT_STEP_AFTER_REVIEW,
     TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS,
@@ -124,6 +124,9 @@ def format_review_context(state: _ReviewState) -> str:
     lines = [
         format_numbered_transcript(state.segments),
         "",
+        "REVIEWED TRANSCRIPT TABLE (present this exact markdown table when the user asks to see the transcript):",
+        format_transcript_table(state.segments),
+        "",
         "REVIEW STATE (rebuilt from the persisted JSON artifacts — authoritative):",
         f"Active segment_ids: {', '.join(str(i) for i in sorted(state.segments))}",
     ]
@@ -143,6 +146,13 @@ def format_review_context(state: _ReviewState) -> str:
             "stored proposed_text). "
             "To refuse one, call reject_suggestion. Never call propose_edit or "
             "propose_deletion for a segment that already has a suggestion."
+        )
+        lines.extend(
+            [
+                "",
+                "SUGGESTIONS TABLE (present this exact markdown table when reporting proposals or decisions):",
+                format_suggestions_table(state.suggestions),
+            ]
         )
     else:
         lines.append(
@@ -191,6 +201,9 @@ def build_transcript_tools(
         reviewed = load_transcript_file(state.reviewed_path)
         return format_transcript_table(rehydrate_segments(initial_segments, reviewed))
 
+    def _persisted_suggestions_table() -> str:
+        return format_suggestions_table(_load_suggestions(state.suggestions_path))
+
     def _pending_suggestions() -> int:
         return sum(1 for suggestion in state.suggestions if suggestion["status"] == "pending")
 
@@ -238,7 +251,7 @@ def build_transcript_tools(
         return (
             f"Proposed edit {suggestion_id} on segment {segment_id}: "
             f"'{current['text']}' -> '{cleaned_text}' (reason: {cleaned_reason})\n\n"
-            f"{_persisted_transcript_table()}"
+            f"{_persisted_suggestions_table()}"
         )
 
     def propose_deletion(segment_id: int, reason: str) -> str:
@@ -280,7 +293,7 @@ def build_transcript_tools(
         return (
             f"Proposed deletion {suggestion_id} of segment {segment_id} "
             f"('{current['text']}') (reason: {cleaned_reason})\n\n"
-            f"{_persisted_transcript_table()}"
+            f"{_persisted_suggestions_table()}"
         )
 
     def reject_suggestion(suggestion_id: str) -> str:
@@ -303,7 +316,7 @@ def build_transcript_tools(
         _persist_suggestions(state)
         message = (
             f"Rejected {suggestion_id} on segment {suggestion['segment_id']}\n\n"
-            f"{_persisted_transcript_table()}"
+            f"{_persisted_suggestions_table()}"
         )
         if pending_before > 0 and _pending_suggestions() == 0:
             message += f"\n\n{NEXT_STEP_AFTER_REVIEW}"

@@ -7,6 +7,7 @@ from kairo.agents.agent_transcript import build_transcript_tools
 from kairo.agents.formatters import (
     format_cuts_table,
     format_panels_table,
+    format_suggestions_table,
     format_transcript_table,
 )
 from kairo.agents.prompts import (
@@ -45,26 +46,36 @@ def _assert_no_internals(message: str, forbidden_names: list[str], tmp_path: Pat
         assert name not in message
 
 
-def test_transcript_propose_tools_include_persisted_table(tmp_path: Path):
+def test_transcript_propose_tools_include_persisted_suggestions_table(tmp_path: Path):
     source = tmp_path / "clip.json"
     suggestions = tmp_path / "suggestions.json"
     reviewed = tmp_path / "reviewed.json"
     original = _write_transcript(source)
-    tools, _context = build_transcript_tools(source, suggestions, reviewed)
+    tools, context = build_transcript_tools(source, suggestions, reviewed)
+
+    assert "| segment_id | start | end | text |" in context
+    assert "| 0 | 0.00s | 2.00s | short line number 0 here |" in context
 
     edit_message = tools["propose_edit"](
         1,
         "short line number one here",
         "phonetic transcription fix",
     )
-    expected = format_transcript_table(rehydrate_segments(original, _load(reviewed)))
+    expected = format_suggestions_table(_load(suggestions))
     assert expected in edit_message
+    assert "| S1 | 1 | edit | short line number one here |" in edit_message
     assert "Proposed edit S1" in edit_message
 
     delete_message = tools["propose_deletion"](3, "weak closing line")
-    expected = format_transcript_table(rehydrate_segments(original, _load(reviewed)))
+    expected = format_suggestions_table(_load(suggestions))
     assert expected in delete_message
+    assert "| S2 | 3 | delete |" in delete_message
     assert "Proposed deletion S2" in delete_message
+    assert _load(reviewed) == original
+
+    _rebuilt_tools, rebuilt_context = build_transcript_tools(source, suggestions, reviewed)
+    assert "SUGGESTIONS TABLE" in rebuilt_context
+    assert format_suggestions_table(_load(suggestions)) in rebuilt_context
 
 
 def test_transcript_apply_change_table_and_next_step_only_when_last_pending_resolved(
@@ -105,20 +116,22 @@ def test_transcript_reject_returns_table_and_next_step_on_last_pending(tmp_path:
     source = tmp_path / "clip.json"
     suggestions = tmp_path / "suggestions.json"
     reviewed = tmp_path / "reviewed.json"
-    original = _write_transcript(source)
+    _write_transcript(source)
     tools, _context = build_transcript_tools(source, suggestions, reviewed)
 
     tools["propose_edit"](1, "short line number one here", "phonetic fix")
     tools["propose_edit"](2, "short line number two here", "another fix")
 
     first = tools["reject_suggestion"]("S1")
-    expected = format_transcript_table(rehydrate_segments(original, _load(reviewed)))
+    expected = format_suggestions_table(_load(suggestions))
     assert expected in first
+    assert "| S1 | 1 | edit |" in first and "| rejected |" in first
     assert NEXT_STEP_AFTER_REVIEW not in first
 
     second = tools["reject_suggestion"]("S2")
-    expected = format_transcript_table(rehydrate_segments(original, _load(reviewed)))
+    expected = format_suggestions_table(_load(suggestions))
     assert expected in second
+    assert "| S2 | 2 | edit |" in second and "| rejected |" in second
     assert NEXT_STEP_AFTER_REVIEW in second
 
 
@@ -230,16 +243,20 @@ def test_prompts_include_table_discipline_and_next_steps():
 
     for prompt in all_prompts:
         assert "markdown table" in prompt
-        assert "omit the table" in prompt
+        assert "omit tables" in prompt
         assert "never mention tool names" in prompt
         assert "json" in prompt
         assert "file paths" in prompt
         assert "parameter names" in prompt
+        assert "be proactive" in prompt
+        assert "next-step question" in prompt
 
     assert "previews tab" in all_prompts[2]
     assert "previews tab" in all_prompts[3]
     assert "finding story cuts" in all_prompts[0]
     assert "six panels" in all_prompts[1]
+    assert "asr errors" in all_prompts[0]
+    assert "low-impact" in all_prompts[0]
 
     assert NEXT_STEP_AFTER_REVIEW == "Next step: start finding story cuts."
     assert NEXT_STEP_AFTER_CUTS == "Next step: select the six panels for the finalized cuts."

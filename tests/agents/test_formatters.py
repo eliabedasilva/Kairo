@@ -1,6 +1,7 @@
 from kairo.agents.formatters import (
     format_cuts_table,
     format_panels_table,
+    format_suggestions_table,
     format_transcript_table,
 )
 
@@ -58,6 +59,36 @@ def test_format_transcript_table_escapes_pipes_and_flattens_newlines():
     assert len(rows) == 3
     assert rows[2] == "| 0 | 0.00s | 1.00s | linha a \\| linha b linha c linha d |"
     assert "\nlinha" not in table
+
+
+def test_format_suggestions_table_headers_rows_and_blank_proposed_text():
+    suggestions = [
+        {
+            "id": "S1",
+            "segment_id": 3,
+            "type": "delete",
+            "proposed_text": None,
+            "reason": "isolated laughter",
+            "status": "pending",
+        },
+        {
+            "id": "S2",
+            "segment_id": 5,
+            "type": "edit",
+            "proposed_text": "fixed | text",
+            "reason": "phonetic fix\nsecond line",
+            "status": "applied",
+        },
+    ]
+
+    table = format_suggestions_table(suggestions)
+
+    assert _lines(table) == [
+        "| suggestion_id | segment_id | action | proposed_text | reason | status |",
+        "| --- | --- | --- | --- | --- | --- |",
+        "| S1 | 3 | delete |  | isolated laughter | pending |",
+        "| S2 | 5 | edit | fixed \\| text | phonetic fix second line | applied |",
+    ]
 
 
 def test_format_cuts_table_headers_and_rows():
