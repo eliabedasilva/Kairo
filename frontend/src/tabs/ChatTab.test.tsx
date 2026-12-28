@@ -277,6 +277,7 @@ describe("ChatTab", () => {
   it("starts a new chat from the stored video and transcript", async () => {
     let current: RunState = storedState;
     const calls: string[] = [];
+    const startBodies: Array<{ language?: string }> = [];
     stubFetch((url, init) => {
       const method = init?.method ?? "GET";
       if (url === "/api/state" && method === "GET") {
@@ -287,6 +288,7 @@ describe("ChatTab", () => {
       }
       if (url === "/api/chat/start" && method === "POST") {
         calls.push("start");
+        startBodies.push(JSON.parse(String(init?.body ?? "{}")));
         current = readyState;
         return jsonResponse({ state: current });
       }
@@ -307,6 +309,7 @@ describe("ChatTab", () => {
 
     expect(await screen.findByLabelText("Message")).toBeTruthy();
     expect(calls).toEqual(["start"]);
+    expect(startBodies[0]?.language).toBe(navigator.language);
     expect(screen.queryByText(/Transcript ready/)).toBeNull();
   });
 

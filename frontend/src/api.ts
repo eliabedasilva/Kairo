@@ -255,7 +255,12 @@ export function getChat(): Promise<ChatHistoryResponse> {
 }
 
 export function startChat(): Promise<ChatStartResponse> {
-  return request<ChatStartResponse>("/api/chat/start", { method: "POST" });
+  const language =
+    typeof navigator !== "undefined" ? navigator.language : undefined;
+  return request<ChatStartResponse>(
+    "/api/chat/start",
+    jsonInit("POST", { language }),
+  );
 }
 
 export function sendChat(message: string): Promise<ChatTurnResponse> {

@@ -129,7 +129,7 @@ def test_start_chat_marks_started_and_clears_derived_artifacts(api: ApiHarness):
     api.paths.cuts.write_text("[]", encoding="utf-8")
     cleared = api.chat.cleared
 
-    response = api.client.post("/api/chat/start")
+    response = api.client.post("/api/chat/start", json={"language": "pt-BR"})
 
     assert response.status_code == 200
     assert response.json()["state"]["chat"]["started"] is True
@@ -143,8 +143,27 @@ def test_start_chat_marks_started_and_clears_derived_artifacts(api: ApiHarness):
     assert initial["role"] == "assistant"
     assert "| segment_id | start | end | text |" in initial["content"]
     assert "| 0 | 0.00s | 2.00s | hello |" in initial["content"]
+    assert "Esta é a transcrição atual:" in initial["content"]
     assert "Deseja que eu procure erros de transcrição" in initial["content"]
     assert api.chat.cleared == cleared + 1
+
+
+@pytest.mark.parametrize("payload", [None, {"language": "en-US"}, {"language": "fr-FR"}])
+def test_start_chat_uses_english_fallback_for_unsupported_or_missing_language(
+    api: ApiHarness, payload: dict | None
+):
+    upload(api)
+    api.client.post("/api/transcribe")
+
+    if payload is None:
+        response = api.client.post("/api/chat/start")
+    else:
+        response = api.client.post("/api/chat/start", json=payload)
+
+    assert response.status_code == 200
+    initial = api.chat.messages[0]["content"]
+    assert "Here is the current transcript:" in initial
+    assert "Would you like me to look for ASR errors" in initial
 
 
 def test_clear_removes_the_initial_message_from_history(api: ApiHarness):
