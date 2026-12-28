@@ -24,6 +24,11 @@ class FakeChatStore:
     def history(self) -> list[dict]:
         return list(self.messages)
 
+    def set_initial_message(self, content: str) -> None:
+        self.messages = [
+            {"role": "assistant", "content": content, "created_at": None}
+        ]
+
     def clear(self) -> bool:
         self.cleared += 1
         self.messages = []

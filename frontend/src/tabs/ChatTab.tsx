@@ -47,6 +47,7 @@ interface ChatTabProps {
   refreshVersion?: number;
   onStartedChange?: (started: boolean) => void;
   onOpenSettings?: () => void;
+  onOpenPreviews?: () => void;
 }
 
 function describeFailure(error: unknown): ChatFailure {
@@ -85,6 +86,7 @@ export default function ChatTab({
   refreshVersion = 0,
   onStartedChange,
   onOpenSettings,
+  onOpenPreviews,
 }: ChatTabProps) {
   const [state, setState] = useState<RunState | null>(null);
   const [messages, setMessages] = useState<DisplayMessage[]>([]);
@@ -111,6 +113,12 @@ export default function ChatTab({
   const hasVideo = state?.video.exists ?? false;
   const hasTranscript = state?.transcript.exists ?? false;
   const hasStored = hasVideo && hasTranscript;
+  const panelsFinalized = (state?.panels.finalized ?? 0) > 0;
+  const lastAssistantIndex = messages.reduce(
+    (last, message, index) =>
+      message.role === "assistant" ? index : last,
+    -1,
+  );
   const busyLabel =
     busy === "upload"
       ? "Saving…"
@@ -539,6 +547,20 @@ export default function ChatTab({
                         {message.content}
                       </ReactMarkdown>
                     </div>
+                    {index === lastAssistantIndex &&
+                      panelsFinalized &&
+                      !sending &&
+                      onOpenPreviews && (
+                        <div className="message-action">
+                          <button
+                            type="button"
+                            className="message-cta"
+                            onClick={onOpenPreviews}
+                          >
+                            Open Previews
+                          </button>
+                        </div>
+                      )}
                   </div>
                 </li>
               ),

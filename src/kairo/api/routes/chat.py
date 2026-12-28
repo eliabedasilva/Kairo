@@ -1,27 +1,77 @@
 """Chat routes and the default team turn runner."""
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, Request
 
 from kairo.agents.agent_team import build_kairo_team, run_team_turn
 from kairo.agents.chat_store import ChatStore
+from kairo.agents.formatters import format_transcript_table
 from kairo.api.deps import mutation_lock
 from kairo.api.errors import ApiError
 from kairo.api.schemas import (
     ChatHistoryResponse,
     ChatRequest,
     ChatResponse,
+    ChatStartRequest,
     ChatStartResponse,
 )
 from kairo.run.errors import RunError
 from kairo.run.paths import RunPaths
+from kairo.transcript.segments import load_transcript_file
 
-__all__ = ["router", "run_chat_turn"]
+__all__ = [
+    "build_initial_transcript_message",
+    "router",
+    "run_chat_turn",
+]
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["chat"])
+
+INITIAL_TRANSCRIPT_TEXTS = {
+    "pt": {
+        "intro": "Esta é a transcrição atual:",
+        "question": (
+            "Deseja que eu procure erros de transcrição (ASR) e segmentos de baixo "
+            "impacto para propor correções ou exclusões?"
+        ),
+    },
+    "en": {
+        "intro": "Here is the current transcript:",
+        "question": (
+            "Would you like me to look for ASR errors and low-impact segments to "
+            "propose corrections or deletions?"
+        ),
+    },
+}
+INITIAL_TRANSCRIPT_LANGUAGE_FALLBACK = "en"
+
+
+def resolve_initial_language(language: str | None) -> str:
+    """Map a browser language tag to a supported initial-message template."""
+    normalized = str(language or "").strip().lower().replace("_", "-")
+    if normalized.startswith("pt"):
+        return "pt"
+    if normalized.startswith("en"):
+        return "en"
+    return INITIAL_TRANSCRIPT_LANGUAGE_FALLBACK
+
+
+def build_initial_transcript_message(
+    transcript_path: str | Path,
+    language: str | None = None,
+) -> str:
+    """Build the deterministic assistant message shown when a chat starts."""
+    segments = load_transcript_file(transcript_path)
+    texts = INITIAL_TRANSCRIPT_TEXTS[resolve_initial_language(language)]
+    return (
+        f"{texts['intro']}\n\n"
+        f"{format_transcript_table(segments)}\n\n"
+        f"{texts['question']}"
+    )
 
 
 def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
@@ -35,7 +85,10 @@ def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
 
 
 @router.post("/chat/start", response_model=ChatStartResponse)
-def start_chat(request: Request) -> ChatStartResponse:
+def start_chat(
+    request: Request,
+    payload: ChatStartRequest | None = None,
+) -> ChatStartResponse:
     """Start a clean chat on the stored video and transcript."""
     workspace = request.app.state.workspace
     chat_store = request.app.state.chat_store
@@ -50,6 +103,12 @@ def start_chat(request: Request) -> ChatStartResponse:
         try:
             chat_store.clear()
             workspace.start_chat()
+            chat_store.set_initial_message(
+                build_initial_transcript_message(
+                    workspace.paths.transcript,
+                    language=payload.language if payload is not None else None,
+                )
+            )
         except ApiError:
             raise
         except Exception as exc:
