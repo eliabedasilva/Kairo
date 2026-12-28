@@ -1,11 +1,13 @@
 """Chat routes and the default team turn runner."""
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, Request
 
 from kairo.agents.agent_team import build_kairo_team, run_team_turn
 from kairo.agents.chat_store import ChatStore
+from kairo.agents.formatters import format_transcript_table
 from kairo.api.deps import mutation_lock
 from kairo.api.errors import ApiError
 from kairo.api.schemas import (
@@ -16,12 +18,32 @@ from kairo.api.schemas import (
 )
 from kairo.run.errors import RunError
 from kairo.run.paths import RunPaths
+from kairo.transcript.segments import load_transcript_file
 
-__all__ = ["router", "run_chat_turn"]
+__all__ = [
+    "build_initial_transcript_message",
+    "router",
+    "run_chat_turn",
+]
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["chat"])
+
+INITIAL_TRANSCRIPT_QUESTION = (
+    "Deseja que eu procure erros de transcrição (ASR) e segmentos de baixo impacto "
+    "para propor correções ou exclusões?"
+)
+
+
+def build_initial_transcript_message(transcript_path: str | Path) -> str:
+    """Build the deterministic assistant message shown when a chat starts."""
+    segments = load_transcript_file(transcript_path)
+    return (
+        "Esta é a transcrição atual:\n\n"
+        f"{format_transcript_table(segments)}\n\n"
+        f"{INITIAL_TRANSCRIPT_QUESTION}"
+    )
 
 
 def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
@@ -50,6 +72,9 @@ def start_chat(request: Request) -> ChatStartResponse:
         try:
             chat_store.clear()
             workspace.start_chat()
+            chat_store.set_initial_message(
+                build_initial_transcript_message(workspace.paths.transcript)
+            )
         except ApiError:
             raise
         except Exception as exc:

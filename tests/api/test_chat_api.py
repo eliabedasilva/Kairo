@@ -138,8 +138,24 @@ def test_start_chat_marks_started_and_clears_derived_artifacts(api: ApiHarness):
     assert api.paths.transcript.is_file()
     assert not api.paths.suggestions.exists()
     assert not api.paths.cuts.exists()
-    assert api.chat.messages == []
+    assert len(api.chat.messages) == 1
+    initial = api.chat.messages[0]
+    assert initial["role"] == "assistant"
+    assert "| segment_id | start | end | text |" in initial["content"]
+    assert "| 0 | 0.00s | 2.00s | hello |" in initial["content"]
+    assert "Deseja que eu procure erros de transcrição" in initial["content"]
     assert api.chat.cleared == cleared + 1
+
+
+def test_clear_removes_the_initial_message_from_history(api: ApiHarness):
+    upload(api)
+    api.client.post("/api/transcribe")
+    api.client.post("/api/chat/start")
+    assert len(api.chat.history()) == 1
+
+    api.client.post("/api/clear")
+
+    assert api.chat.history() == []
 
 
 def test_clear_removes_the_started_marker(api: ApiHarness):

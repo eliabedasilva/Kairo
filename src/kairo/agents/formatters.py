@@ -97,20 +97,58 @@ def format_suggestions_table(suggestions: Sequence[dict[str, Any]]) -> str:
     )
 
 
-def format_cuts_table(candidates: Sequence[dict[str, Any]]) -> str:
-    """Format persisted cut candidates (id, segments, times, title, status)."""
-    rows = [
-        [
-            candidate.get("id", ""),
-            f"{candidate.get('start_segment', '')}-{candidate.get('end_segment', '')}",
-            _seconds(candidate.get("start", 0.0)),
-            _seconds(candidate.get("end", 0.0)),
-            candidate.get("title") or "",
-            candidate.get("status") or "",
-        ]
-        for candidate in candidates
-    ]
-    return _table(["id", "segments", "start", "end", "title", "status"], rows)
+def _segment_text(
+    segments: Mapping[int, dict[str, Any]] | Sequence[dict[str, Any]] | None,
+    segment_id: object,
+) -> str:
+    if segments is None:
+        return ""
+    try:
+        index = int(segment_id)
+    except (TypeError, ValueError):
+        return ""
+    if isinstance(segments, Mapping):
+        segment = segments.get(index)
+        if segment is None:
+            segment = segments.get(segment_id)  # type: ignore[arg-type]
+    elif 0 <= index < len(segments):
+        segment = segments[index]
+    else:
+        segment = None
+    if not isinstance(segment, dict):
+        return ""
+    return str(segment.get("text") or "").strip()
+
+
+def format_cuts_table(
+    candidates: Sequence[dict[str, Any]],
+    segments: Mapping[int, dict[str, Any]] | Sequence[dict[str, Any]] | None = None,
+) -> str:
+    """Format persisted cut candidates (id, segments, start/end text, title, status)."""
+    rows = []
+    for candidate in candidates:
+        start_segment = candidate.get("start_segment", "")
+        end_segment = candidate.get("end_segment", "")
+        start_text = _segment_text(segments, start_segment) if segments is not None else ""
+        end_text = _segment_text(segments, end_segment) if segments is not None else ""
+        if not start_text:
+            start_text = str(candidate.get("start_text") or "")
+        if not end_text:
+            end_text = str(candidate.get("end_text") or "")
+        rows.append(
+            [
+                candidate.get("id", ""),
+                f"{start_segment}-{end_segment}",
+                start_text,
+                end_text,
+                candidate.get("title") or "",
+                candidate.get("status") or "",
+            ]
+        )
+    return _table(
+        ["id", "segments", "start_text", "end_text", "title", "status"],
+        rows,
+    )
 
 
 def format_panels_table(candidates: Sequence[dict[str, Any]]) -> str:

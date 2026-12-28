@@ -1104,6 +1104,20 @@ select:focus-visible {
   text-underline-offset: 0.15em;
 }
 
+.message-action {
+  margin-top: 0.75rem;
+}
+
+.tab-panel button.message-cta {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.tab-panel button.message-cta:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
 .composer {
   position: sticky;
   bottom: var(--composer-gap);

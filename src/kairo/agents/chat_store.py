@@ -1,5 +1,7 @@
 """Agno `JsonDb`-backed store for the single Kairo chat session."""
 
+import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +11,7 @@ from agno.db.json import JsonDb
 __all__ = ["DEFAULT_CHAT_SESSION_ID", "ChatStore"]
 
 DEFAULT_CHAT_SESSION_ID = "kairo"
+INITIAL_MESSAGE_FILENAME = "initial_message.json"
 
 
 def _content(value: Any) -> str:
@@ -32,22 +35,60 @@ class ChatStore:
         self.session_id = session_id
         self.db = JsonDb(db_path=str(self.db_path))
 
+    @property
+    def _initial_message_path(self) -> Path:
+        return self.db_path / INITIAL_MESSAGE_FILENAME
+
+    def set_initial_message(self, content: str) -> None:
+        """Persist the deterministic assistant message shown when chat starts."""
+        cleaned = str(content or "").strip()
+        if not cleaned:
+            raise ValueError("initial message must not be empty")
+        self.db_path.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "role": "assistant",
+            "content": cleaned,
+            "created_at": int(time.time()),
+        }
+        self._initial_message_path.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def _initial_messages(self) -> list[dict]:
+        path = self._initial_message_path
+        if not path.is_file():
+            return []
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(payload, dict) or payload.get("role") != "assistant":
+            return []
+        content = _content(payload.get("content"))
+        if not content:
+            return []
+        created_at = payload.get("created_at")
+        if not isinstance(created_at, int):
+            created_at = None
+        return [{"role": "assistant", "content": content, "created_at": created_at}]
+
     def history(self) -> list[dict]:
         """Return normalized user/assistant messages from the persisted session.
 
         Agno stores one run for the team and one for the member that answered.
         Both carry the same input and reply, so only team-level runs are kept.
         """
+        messages = self._initial_messages()
         session = self.db.get_session(self.session_id, session_type=SessionType.TEAM)
         if session is None:
-            return []
+            return messages
 
         runs = list(session.runs or [])
         team_runs = [run for run in runs if getattr(run, "team_id", None)]
         selected = team_runs or runs
         selected.sort(key=lambda run: getattr(run, "created_at", 0) or 0)
 
-        messages: list[dict] = []
         for run in selected:
             created_at = getattr(run, "created_at", None)
             user_input = getattr(getattr(run, "input", None), "input_content", None)
@@ -64,9 +105,18 @@ class ChatStore:
         return messages
 
     def clear(self) -> bool:
-        """Delete the single session; the JSON tables stay valid."""
-        return bool(self.db.delete_session(self.session_id))
+        """Delete the single session and the deterministic initial message."""
+        removed = bool(self.db.delete_session(self.session_id))
+        initial = self._initial_message_path
+        if initial.is_file():
+            initial.unlink()
+            removed = True
+        return removed
 
     def exists(self) -> bool:
-        """Whether the persisted session exists."""
-        return self.db.get_session(self.session_id, session_type=SessionType.TEAM) is not None
+        """Whether the persisted session or initial message exists."""
+        return (
+            bool(self._initial_messages())
+            or self.db.get_session(self.session_id, session_type=SessionType.TEAM)
+            is not None
+        )

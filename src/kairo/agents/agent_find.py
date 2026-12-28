@@ -213,7 +213,7 @@ def format_candidate_context(state: _FindState) -> str:
             [
                 "",
                 "CUTS TABLE (present this exact markdown table when the user asks to see the cuts):",
-                format_cuts_table(state.candidates),
+                format_cuts_table(state.candidates, state.segments),
             ]
         )
     else:
@@ -257,7 +257,7 @@ def build_find_tools(
         _write_json(state.cuts_path, [])
 
     def _persisted_cuts_table() -> str:
-        return format_cuts_table(_load_candidates(state.candidates_path))
+        return format_cuts_table(_load_candidates(state.candidates_path), state.segments)
 
     def propose_cut(
         start_segment: int,

@@ -139,7 +139,7 @@ def test_find_tools_return_persisted_cuts_table_without_internal_details(tmp_pat
     source = tmp_path / "clip.json"
     candidates = tmp_path / "candidates.json"
     cuts = tmp_path / "cuts.json"
-    _write_transcript(source, count=8)
+    original = _write_transcript(source, count=8)
     tools, _context = build_find_tools(source, candidates, cuts)
     forbidden = [
         "propose_cut",
@@ -150,7 +150,8 @@ def test_find_tools_return_persisted_cuts_table_without_internal_details(tmp_pat
     ]
 
     propose = tools["propose_cut"](0, 5, "Abertura", "linha 0", "complete arc", [0, 5])
-    assert format_cuts_table(_load(candidates)) in propose
+    assert format_cuts_table(_load(candidates), original) in propose
+    assert "| id | segments | start_text | end_text | title | status |" in propose
     _assert_no_internals(propose, forbidden, tmp_path)
 
     tools["propose_cut"](2, 7, "Twist", "linha 2", "second arc", [2, 7])
@@ -161,19 +162,19 @@ def test_find_tools_return_persisted_cuts_table_without_internal_details(tmp_pat
         end_segment=6,
         reason="user wanted a wider opening",
     )
-    assert format_cuts_table(_load(candidates)) in update
+    assert format_cuts_table(_load(candidates), original) in update
     _assert_no_internals(update, forbidden, tmp_path)
 
     decide = tools["decide_cut"]("C1", "confirmed", "user approved C1")
-    assert format_cuts_table(_load(candidates)) in decide
+    assert format_cuts_table(_load(candidates), original) in decide
     _assert_no_internals(decide, forbidden, tmp_path)
 
     create = tools["create_cut"](1, 7, "user asked for this full range")
-    assert format_cuts_table(_load(candidates)) in create
+    assert format_cuts_table(_load(candidates), original) in create
     _assert_no_internals(create, forbidden, tmp_path)
 
     finalize = tools["finalize_cuts"]()
-    assert format_cuts_table(_load(candidates)) in finalize
+    assert format_cuts_table(_load(candidates), original) in finalize
     assert NEXT_STEP_AFTER_CUTS in finalize
     _assert_no_internals(finalize, forbidden, tmp_path)
 
@@ -264,3 +265,34 @@ def test_prompts_include_table_discipline_and_next_steps():
         NEXT_STEP_AFTER_PANELS
         == "Next step: open the Previews tab to generate and choose frames."
     )
+
+
+def test_prompts_enforce_canonical_headers_review_rubric_and_implicit_finalization():
+    transcript = " ".join(TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS)
+    find = " ".join(FIND_AGENT_INSTRUCTIONS)
+    panels = " ".join(PANELS_AGENT_INSTRUCTIONS)
+    team = " ".join(KAIRO_TEAM_INSTRUCTIONS)
+
+    for prompt in (transcript, find, panels, team):
+        assert "never translate column names" in prompt.lower()
+
+    transcript_lower = transcript.lower()
+    find_lower = find.lower()
+    panels_lower = panels.lower()
+    team_lower = team.lower()
+    assert "scan every active segment" in transcript_lower
+    assert "weak standalone caption" in transcript_lower
+    assert "isolated acknowledgements" in transcript_lower
+    assert "incomplete fragments" in transcript_lower
+    assert "`propose_deletion`" in transcript
+    assert "add a segment" in transcript_lower
+    assert "automatically discard every other still-proposed candidate" in find_lower
+    assert "immediately call `finalize_cuts`" in find_lower
+    assert "explicitly approves a subset" in find_lower
+    assert (
+        "automatically discard every other still-proposed panel candidate"
+        in panels_lower
+    )
+    assert "immediately call `finalize_panels`" in panels_lower
+    assert "I like C1 and C2" in team
+    assert "automatically discard the remaining proposed candidates" in team_lower

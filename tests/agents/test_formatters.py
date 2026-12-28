@@ -91,7 +91,7 @@ def test_format_suggestions_table_headers_rows_and_blank_proposed_text():
     ]
 
 
-def test_format_cuts_table_headers_and_rows():
+def test_format_cuts_table_uses_start_and_end_segment_text():
     candidates = [
         {
             "id": "C1",
@@ -112,31 +112,53 @@ def test_format_cuts_table_headers_and_rows():
             "status": "proposed",
         },
     ]
+    segments = [
+        {"start": float(i), "end": float(i) + 1, "text": f"line {i} | extra"}
+        for i in range(8)
+    ]
 
-    table = format_cuts_table(candidates)
+    table = format_cuts_table(candidates, segments)
 
     assert _lines(table) == [
-        "| id | segments | start | end | title | status |",
+        "| id | segments | start_text | end_text | title | status |",
         "| --- | --- | --- | --- | --- | --- |",
-        "| C1 | 0-5 | 0.00s | 12.00s | Abertura | confirmed |",
-        "| C2 | 2-7 | 4.00s | 16.50s | Twist \\| final | proposed |",
+        "| C1 | 0-5 | line 0 \\| extra | line 5 \\| extra | Abertura | confirmed |",
+        "| C2 | 2-7 | line 2 \\| extra | line 7 \\| extra | Twist \\| final | proposed |",
     ]
 
 
-def test_format_cuts_table_uses_blank_cells_for_missing_title_or_status():
+def test_format_cuts_table_accepts_segment_mapping_and_blank_fallbacks():
+    segments = {
+        0: {"start": 0.0, "end": 1.0, "text": "first line"},
+        5: {"start": 5.0, "end": 6.0, "text": "last line"},
+    }
     table = format_cuts_table(
         [
             {
                 "id": "C1",
                 "start_segment": 0,
                 "end_segment": 5,
-                "start": 0.0,
-                "end": 12.0,
-            }
-        ]
+                "title": "",
+                "status": "",
+            },
+            {
+                "id": "C2",
+                "start_segment": 9,
+                "end_segment": 10,
+                "start_text": "fallback start",
+                "end_text": "fallback end",
+                "title": "Fallback",
+                "status": "proposed",
+            },
+        ],
+        segments,
     )
 
-    assert _lines(table)[2] == "| C1 | 0-5 | 0.00s | 12.00s |  |  |"
+    assert _lines(table)[2] == "| C1 | 0-5 | first line | last line |  |  |"
+    assert (
+        _lines(table)[3]
+        == "| C2 | 9-10 | fallback start | fallback end | Fallback | proposed |"
+    )
 
 
 def _panel(panel_index: int, start_segment: int, end_segment: int, text: str) -> dict:

@@ -228,6 +228,7 @@ function AppShell() {
               refreshVersion={refreshVersion}
               onStartedChange={setChatStarted}
               onOpenSettings={() => selectTab("settings")}
+              onOpenPreviews={() => selectTab("previews")}
             />
           )}
           {activeTab === "previews" && (

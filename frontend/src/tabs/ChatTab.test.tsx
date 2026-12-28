@@ -597,4 +597,70 @@ describe("ChatTab", () => {
 
     expect(await screen.findByLabelText("Message")).toBeTruthy();
   });
+
+  it("shows an Open Previews action on the latest assistant message once panels are finalized", async () => {
+    const onOpenPreviews = vi.fn();
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({
+          messages: [
+            { role: "user", content: "Confirm panels", created_at: 1 },
+            {
+              role: "assistant",
+              content: "Panels finalized. Open the Previews tab.",
+              created_at: 2,
+            },
+          ],
+        });
+      }
+      return undefined;
+    });
+
+    render(<ChatTab onOpenPreviews={onOpenPreviews} />);
+
+    const button = await screen.findByRole("button", {
+      name: "Open Previews",
+    });
+    expect(
+      screen.getAllByRole("button", { name: "Open Previews" }),
+    ).toHaveLength(1);
+    fireEvent.click(button);
+    expect(onOpenPreviews).toHaveBeenCalledOnce();
+  });
+
+  it("hides the Open Previews action before panels are finalized", async () => {
+    const withoutPanels: RunState = {
+      ...readyState,
+      panels: { finalized: 0, cut_ids: [] },
+    };
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(withoutPanels);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({
+          messages: [
+            {
+              role: "assistant",
+              content: "Panels proposed.",
+              created_at: 2,
+            },
+          ],
+        });
+      }
+      return undefined;
+    });
+
+    render(<ChatTab onOpenPreviews={vi.fn()} />);
+
+    expect(await screen.findByText("Panels proposed.")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Open Previews" }),
+    ).toBeNull();
+  });
 });
