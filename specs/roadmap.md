@@ -24,11 +24,11 @@
 ## Fase 3 — Artefatos flexíveis e coordenação autônoma
 **Objetivo:** permitir que os agentes escrevam, editem e apaguem artefatos em qualquer status e que o Team coordene as etapas de forma autônoma quando solicitado.
 
-- [ ] substituir o contrato rígido propose/decide/finalize por tools flexíveis de escrita, edição e exclusão por etapa, válidas em qualquer status (inclusive aprovados)
-- [ ] invalidar automaticamente os artefatos downstream: mudanças em cortes invalidam painéis afetados; mudanças em painéis deixam previews outdated e removem imagens finais antigas
-- [ ] mudar o Team de Router para Coordinator mantendo o fluxo padrão com aprovação do usuário
-- [ ] implementar o modo "faça tudo sozinho" sob pedido explícito, limitado às etapas do chat; Clear e troca de vídeo continuam exigindo confirmação
-- [ ] cobrir escrita flexível, invalidação downstream e coordenação com testes
+- [x] substituir o contrato rígido propose/decide/finalize por tools flexíveis de escrita, edição e exclusão por etapa, válidas em qualquer status (inclusive aprovados)
+- [x] invalidar automaticamente os artefatos downstream: mudanças em cortes invalidam painéis afetados; mudanças em painéis deixam previews outdated e removem imagens finais antigas
+- [x] mudar o Team de Router para Coordinator mantendo o fluxo padrão com aprovação do usuário
+- [x] implementar o modo "faça tudo sozinho" sob pedido explícito, limitado às etapas do chat; Clear e troca de vídeo continuam exigindo confirmação
+- [x] cobrir escrita flexível, invalidação downstream e coordenação com testes
 
 **Definição de concluída:** um agente consegue editar ou apagar artefatos já aprovados com o downstream invalidado corretamente, e o coordenador conduz o chat sozinho quando solicitado sem alterar o fluxo padrão.
 
