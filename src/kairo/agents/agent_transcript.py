@@ -1,8 +1,9 @@
-"""Phase 7: Transcript Review Agent builder and suggestion/apply tools.
+"""Transcript Review Agent builder and flexible review tools.
 
 The agent is stateless by design: every chat turn rebuilds it from the persisted
 artifacts, so no Agno session/database is required. The JSON artifacts are the
-single source of truth.
+single source of truth. Tools accept edits and deletions regardless of the
+current suggestion or segment status, including already reviewed segments.
 """
 
 import json
@@ -80,21 +81,38 @@ def _persist_reviewed(state: _ReviewState) -> None:
 
 
 def _next_suggestion_id(state: _ReviewState) -> str:
-    return f"S{len(state.suggestions) + 1}"
+    numbers = []
+    for suggestion in state.suggestions:
+        raw_id = str(suggestion.get("id") or "")
+        if raw_id.startswith("S") and raw_id[1:].isdigit():
+            numbers.append(int(raw_id[1:]))
+    return f"S{max(numbers, default=0) + 1}"
+
+
+def _require_valid_segment_id(state: _ReviewState, segment_id: int) -> int:
+    if segment_id not in state.valid_ids:
+        raise ValueError(f"invalid segment_id: {segment_id}")
+    return int(segment_id)
 
 
 def _require_active_segment(state: _ReviewState, segment_id: int) -> dict:
-    if segment_id not in state.valid_ids:
-        raise ValueError(f"invalid segment_id: {segment_id}")
+    _require_valid_segment_id(state, segment_id)
     if segment_id not in state.segments:
         raise ValueError(f"segment_id {segment_id} was already deleted")
     return state.segments[segment_id]
 
 
-def _require_reason(reason: str) -> str:
-    cleaned = str(reason).strip()
+def _require_reason(reason: object) -> str:
+    cleaned = str(reason or "").strip()
     if not cleaned:
         raise ValueError("reason must not be empty")
+    return cleaned
+
+
+def _require_text(value: object, name: str = "text") -> str:
+    cleaned = str(value or "").strip()
+    if not cleaned:
+        raise ValueError(f"{name} must not be empty")
     return cleaned
 
 
@@ -132,7 +150,7 @@ def format_review_context(state: _ReviewState) -> str:
     ]
     pending = [s for s in state.suggestions if s["status"] == "pending"]
     if state.suggestions:
-        lines.append("Existing suggestions (DO NOT propose these again):")
+        lines.append("Existing suggestions (reuse them; DO NOT duplicate them):")
         for s in state.suggestions:
             target = "DELETE" if s["type"] == "delete" else f"EDIT -> {s['proposed_text']!r}"
             lines.append(
@@ -141,11 +159,12 @@ def format_review_context(state: _ReviewState) -> str:
             )
         lines.append(
             f"Pending suggestions awaiting the user's decision: {len(pending)}. "
-            "To apply an approved one, call apply_change with "
-            "source='agent_suggestion:<id>' and OMIT new_text (the tool uses the exact "
-            "stored proposed_text). "
-            "To refuse one, call reject_suggestion. Never call propose_edit or "
-            "propose_deletion for a segment that already has a suggestion."
+            "To apply an approved suggestion call edit_suggestion with status='applied' "
+            "and omit proposed_text (the tool reuses the stored text). To reject one call "
+            "edit_suggestion with status='rejected'. Use edit_suggestion to adjust a "
+            "suggestion or delete_suggestion to remove it. Use edit_segment or "
+            "write_segment (or delete_segment) for direct edits/deletions of reviewed "
+            "segments, including already applied ones."
         )
         lines.extend(
             [
@@ -156,8 +175,9 @@ def format_review_context(state: _ReviewState) -> str:
         )
     else:
         lines.append(
-            "No suggestions exist yet. Register them with propose_edit / "
-            "propose_deletion and wait for the user's decision."
+            "No suggestions exist yet. Register them with write_suggestion and wait for "
+            "the user's decision; use edit_segment / write_segment / delete_segment for "
+            "direct changes to reviewed segments."
         )
     return "\n".join(lines)
 
@@ -167,7 +187,7 @@ def build_transcript_tools(
     suggestions_path: str | Path | None = None,
     reviewed_path: str | Path | None = None,
 ) -> tuple[dict[str, Callable[..., str]], str]:
-    """Create the review tools and the dynamic context for one chat turn.
+    """Create the flexible review tools and dynamic context for one chat turn.
 
     When both artifacts already exist, the state is rehydrated from them so the
     agent can be rebuilt from scratch on every message. Returns the tool mapping
@@ -197,7 +217,9 @@ def build_transcript_tools(
         _persist_suggestions(state)
         _persist_reviewed(state)
 
-    def _persisted_transcript_table() -> str:
+    def _persisted_transcript_table(segments: dict[int, dict] | None = None) -> str:
+        if segments is not None:
+            return format_transcript_table(segments)
         reviewed = load_transcript_file(state.reviewed_path)
         return format_transcript_table(rehydrate_segments(initial_segments, reviewed))
 
@@ -207,34 +229,76 @@ def build_transcript_tools(
     def _pending_suggestions() -> int:
         return sum(1 for suggestion in state.suggestions if suggestion["status"] == "pending")
 
-    def propose_edit(segment_id: int, proposed_text: str, reason: str) -> str:
-        """Register a suggested text correction for a single transcript segment.
+    def _write_reviewed_text(segment_id: int, text: str) -> None:
+        if segment_id in state.segments:
+            state.segments[segment_id]["text"] = text
+            return
+        original = initial_segments[segment_id]
+        state.segments[segment_id] = {
+            "start": float(original["start"]),
+            "end": float(original["end"]),
+            "text": text,
+        }
 
-        WHEN TO USE:
-        - To collapse an ASR loop repetition inside a single segment.
-        - To fix a loanword or proper noun spelled phonetically in the video's
-          language (e.g., 'raquear' -> 'hackear', 'onio' -> 'onion').
-        - To fix an unmistakable phonetic word error proven by scene context.
+    def _remove_reviewed_segment(segment_id: int) -> None:
+        if len(state.segments) <= 1:
+            raise ValueError("cannot delete the last remaining transcript segment")
+        state.segments.pop(segment_id)
 
-        WHEN NOT TO USE:
-        - Never propose a merely plausible replacement for a doubtful word.
-        - Never propose paraphrases, grammar fixes, or style edits.
-        - Never re-propose a suggestion already listed in REVIEW STATE.
-        - Proposing does NOT modify the transcript; only `apply_change` does.
+    def _append_user_suggestion(
+        segment_id: int, *, is_delete: bool, text: str | None, reason: str
+    ) -> str:
+        suggestion_id = _next_suggestion_id(state)
+        state.suggestions.append(
+            {
+                "id": suggestion_id,
+                "segment_id": segment_id,
+                "type": "delete" if is_delete else "edit",
+                "proposed_text": None if is_delete else text,
+                "reason": reason,
+                "origin": "user",
+                "status": "applied",
+                "applied_text": None if is_delete else text,
+            }
+        )
+        return suggestion_id
 
-        Args:
-            segment_id: Stable 0-based ID from the numbered transcript.
-            proposed_text: The exact corrected text for this single segment.
-            reason: The specific ASR defect being corrected.
+    def write_suggestion(
+        segment_id: int,
+        proposed_text: str | None,
+        reason: str,
+    ) -> str:
+        """Register a pending edit or deletion suggestion for one transcript segment.
+
+        Pass `proposed_text=None` to register a deletion suggestion. Pass a string
+        to register a text correction. The transcript itself is not modified until
+        the suggestion is approved.
         """
         current = _require_active_segment(state, segment_id)
-        cleaned_text = str(proposed_text).strip()
-        if not cleaned_text:
-            raise ValueError("proposed_text must not be empty")
+        cleaned_reason = _require_reason(reason)
+        if proposed_text is None:
+            suggestion_id = _next_suggestion_id(state)
+            state.suggestions.append(
+                {
+                    "id": suggestion_id,
+                    "segment_id": segment_id,
+                    "type": "delete",
+                    "proposed_text": None,
+                    "reason": cleaned_reason,
+                    "origin": "agent",
+                    "status": "pending",
+                }
+            )
+            _persist_suggestions(state)
+            return (
+                f"Proposed deletion {suggestion_id} of segment {segment_id} "
+                f"('{current['text']}') (reason: {cleaned_reason})\n\n"
+                f"{_persisted_suggestions_table()}"
+            )
+
+        cleaned_text = _require_text(proposed_text, "proposed_text")
         if cleaned_text == current["text"]:
             raise ValueError("proposed_text is identical to the current text")
-        cleaned_reason = _require_reason(reason)
-
         suggestion_id = _next_suggestion_id(state)
         state.suggestions.append(
             {
@@ -254,159 +318,162 @@ def build_transcript_tools(
             f"{_persisted_suggestions_table()}"
         )
 
-    def propose_deletion(segment_id: int, reason: str) -> str:
-        """Register a suggested deletion of an entire transcript segment.
+    def edit_suggestion(
+        suggestion_id: str,
+        reason: str | None = None,
+        proposed_text: str | None = None,
+        status: str | None = None,
+    ) -> str:
+        """Edit a suggestion or move it to pending, applied, or rejected.
 
-        WHEN TO USE:
-        - Extreme, provable ASR artifacts unrelated to the scene (end-cards,
-          watermarks, trailing noise, or a segment in the wrong language).
-        - Low-narrative segments that carry no story and would become weak
-          captions in the 2x3 grid (isolated laughter, bare exclamations,
-          empty interjections).
-
-        WHEN NOT TO USE:
-        - Never propose deleting genuine dialogue or repeated lines that carry
-          the story. Repetition alone is not proof of an ASR error.
-        - Never re-propose a suggestion already listed in REVIEW STATE.
-        - Proposing does NOT modify the transcript; only `apply_change` does.
-
-        Args:
-            segment_id: Stable 0-based ID of the segment to remove.
-            reason: Why the full context proves this segment is removable.
-        """
-        current = _require_active_segment(state, segment_id)
-        cleaned_reason = _require_reason(reason)
-
-        suggestion_id = _next_suggestion_id(state)
-        state.suggestions.append(
-            {
-                "id": suggestion_id,
-                "segment_id": segment_id,
-                "type": "delete",
-                "proposed_text": None,
-                "reason": cleaned_reason,
-                "origin": "agent",
-                "status": "pending",
-            }
-        )
-        _persist_suggestions(state)
-        return (
-            f"Proposed deletion {suggestion_id} of segment {segment_id} "
-            f"('{current['text']}') (reason: {cleaned_reason})\n\n"
-            f"{_persisted_suggestions_table()}"
-        )
-
-    def reject_suggestion(suggestion_id: str) -> str:
-        """Mark a proposed suggestion as rejected after the user refuses it in chat.
-
-        WHEN TO USE:
-        - When the user explicitly declines a pending suggestion.
-
-        WHEN NOT TO USE:
-        - Do not reject a suggestion that was already applied.
-
-        Args:
-            suggestion_id: ID returned by `propose_edit` or `propose_deletion`.
+        Works on a suggestion in any current status. Setting `status='applied'`
+        writes its stored change to the reviewed transcript; `status='rejected'`
+        only records the refusal. Setting `status='pending'` or rejecting an
+        already applied suggestion does not roll back text already in the
+        reviewed transcript — use `edit_segment` (or `write_segment`) for direct corrections.
         """
         suggestion = _find_suggestion(state, str(suggestion_id).strip())
-        if suggestion["status"] != "pending":
-            raise ValueError(f"suggestion {suggestion_id} is not pending")
         pending_before = _pending_suggestions()
-        suggestion["status"] = "rejected"
+        current_status = suggestion["status"]
+
+        cleaned_reason = (
+            _require_reason(reason) if reason is not None else str(suggestion["reason"])
+        )
+        cleaned_text: str | None = None
+        if proposed_text is not None:
+            cleaned_text = _require_text(proposed_text, "proposed_text")
+        if status is not None:
+            cleaned_status = str(status).strip().lower()
+            if cleaned_status not in ("pending", "applied", "rejected"):
+                raise ValueError("status must be 'pending', 'applied', or 'rejected'")
+            target_status = cleaned_status
+        else:
+            target_status = current_status
+
+        next_type = "edit" if cleaned_text is not None else suggestion["type"]
+        next_text = cleaned_text if cleaned_text is not None else suggestion.get("proposed_text")
+        next_reason = cleaned_reason
+
+        transcript_changed = False
+        applied_text = suggestion.get("applied_text")
+        if target_status == "applied":
+            if next_type == "delete":
+                segment_id = suggestion["segment_id"]
+                if segment_id in state.segments:
+                    _require_active_segment(state, segment_id)
+                    if len(state.segments) <= 1:
+                        raise ValueError("cannot delete the last remaining transcript segment")
+                    state.segments.pop(segment_id)
+                    transcript_changed = True
+                elif current_status != "applied":
+                    raise ValueError(f"segment_id {segment_id} was already deleted")
+                applied_text = None
+            else:
+                segment_id = suggestion["segment_id"]
+                _require_valid_segment_id(state, segment_id)
+                text = _require_text(next_text, "proposed_text")
+                if segment_id in state.segments:
+                    if state.segments[segment_id]["text"] != text:
+                        state.segments[segment_id]["text"] = text
+                        transcript_changed = True
+                else:
+                    if current_status == "applied":
+                        raise ValueError(f"segment_id {segment_id} was already deleted")
+                    _write_reviewed_text(segment_id, text)
+                    transcript_changed = True
+                applied_text = text
+
+        suggestion["type"] = next_type
+        suggestion["proposed_text"] = None if next_type == "delete" else next_text
+        suggestion["reason"] = next_reason
+        suggestion["status"] = target_status
+        if target_status == "applied":
+            suggestion["applied_text"] = applied_text
+
         _persist_suggestions(state)
+        if transcript_changed:
+            _persist_reviewed(state)
+
+        if transcript_changed and target_status == "applied":
+            action = (
+                "deleted"
+                if suggestion["type"] == "delete"
+                else f"updated to '{suggestion.get('applied_text')}'"
+            )
+            message = (
+                f"Applied {suggestion['id']}: segment {suggestion['segment_id']} {action}\n\n"
+                f"{_persisted_transcript_table()}"
+            )
+        elif target_status == "rejected":
+            message = (
+                f"Rejected {suggestion['id']} on segment {suggestion['segment_id']}\n\n"
+                f"{_persisted_suggestions_table()}"
+            )
+        elif target_status == "applied":
+            message = (
+                f"Applied {suggestion['id']}: no further transcript change was needed\n\n"
+                f"{_persisted_transcript_table()}"
+            )
+        else:
+            message = (
+                f"Updated suggestion {suggestion['id']}\n\n"
+                f"{_persisted_suggestions_table()}"
+            )
+        if pending_before > 0 and _pending_suggestions() == 0:
+            message += f"\n\n{NEXT_STEP_AFTER_REVIEW}"
+        return message
+
+    def delete_suggestion(suggestion_id: str) -> str:
+        """Remove a suggestion record regardless of its status."""
+        suggestion = _find_suggestion(state, str(suggestion_id).strip())
+        state.suggestions.remove(suggestion)
+        _persist_suggestions(state)
+        return f"Removed suggestion {suggestion['id']}\n\n{_persisted_suggestions_table()}"
+
+    def edit_segment(segment_id: int, text: str, reason: str) -> str:
+        """Directly edit a reviewed transcript segment, or restore a deleted one.
+
+        Valid in any status, including already approved/reviewed segments. This
+        writes the exact text to the reviewed transcript and records an applied
+        user-origin entry in the suggestion history.
+        """
+        _require_valid_segment_id(state, segment_id)
+        cleaned_reason = _require_reason(reason)
+        cleaned_text = _require_text(text, "text")
+        if segment_id in state.segments and state.segments[segment_id]["text"] == cleaned_text:
+            raise ValueError("new text is identical to the current text")
+        pending_before = _pending_suggestions()
+        _write_reviewed_text(segment_id, cleaned_text)
+        suggestion_id = _append_user_suggestion(
+            segment_id, is_delete=False, text=cleaned_text, reason=cleaned_reason
+        )
+        _persist_suggestions(state)
+        _persist_reviewed(state)
         message = (
-            f"Rejected {suggestion_id} on segment {suggestion['segment_id']}\n\n"
-            f"{_persisted_suggestions_table()}"
+            f"Applied {suggestion_id}: segment {segment_id} updated to '{cleaned_text}'\n\n"
+            f"{_persisted_transcript_table()}"
         )
         if pending_before > 0 and _pending_suggestions() == 0:
             message += f"\n\n{NEXT_STEP_AFTER_REVIEW}"
         return message
 
-    def apply_change(
-        segment_id: int,
-        reason: str,
-        source: str,
-        new_text: str | None = None,
-    ) -> str:
-        """Apply exactly one approved suggestion or one user-requested change.
+    def write_segment(segment_id: int, text: str, reason: str) -> str:
+        """Directly write/edit a reviewed transcript segment in any status (alias of edit_segment)."""
+        return edit_segment(segment_id, text, reason)
 
-        This is the ONLY tool that writes the reviewed transcript. It is always
-        driven by an explicit user decision in the chat.
-
-        WHEN TO USE:
-        - `source='agent_suggestion:<id>'`: the user approved that suggestion.
-          OMIT `new_text` — the tool uses the exact `proposed_text` already stored
-          in the suggestion, so you never re-type accented or long text.
-        - `source='user_request'`: the user asked for a change of their own,
-          including one the agent never proposed.
-
-        WHEN NOT TO USE:
-        - Never apply a change the user did not approve or request.
-        - Never use a made-up source value.
-        - Never pass a `new_text` that differs from an approved suggestion's
-          stored `proposed_text`.
-
-        Args:
-            segment_id: Stable 0-based ID of the target segment.
-            reason: Why this exact change is being applied.
-            source: Either 'user_request' or 'agent_suggestion:<suggestion_id>'.
-            new_text: Omit for approved suggestions. For `user_request`, pass the
-                exact requested text for an edit, or omit it for a deletion.
-        """
+    def delete_segment(segment_id: int, reason: str) -> str:
+        """Directly delete a reviewed transcript segment regardless of its status."""
         _require_active_segment(state, segment_id)
-        pending_before = _pending_suggestions()
         cleaned_reason = _require_reason(reason)
-        cleaned_source = str(source).strip()
-        supplied_text = None if new_text is None else str(new_text).strip()
-        if isinstance(new_text, str) and not supplied_text:
-            raise ValueError("pass new_text=None for a deletion, not an empty string")
-
-        if cleaned_source == "user_request":
-            is_delete = new_text is None
-            cleaned_text = supplied_text
-            suggestion_id = _next_suggestion_id(state)
-            state.suggestions.append(
-                {
-                    "id": suggestion_id,
-                    "segment_id": segment_id,
-                    "type": "delete" if is_delete else "edit",
-                    "proposed_text": cleaned_text,
-                    "reason": cleaned_reason,
-                    "origin": "user",
-                    "status": "applied",
-                }
-            )
-        elif cleaned_source.startswith("agent_suggestion:"):
-            suggestion_id = cleaned_source.split(":", 1)[1].strip()
-            suggestion = _find_suggestion(state, suggestion_id)
-            if suggestion["status"] != "pending":
-                raise ValueError(f"suggestion {suggestion_id} is not pending")
-            if suggestion["segment_id"] != segment_id:
-                raise ValueError(f"suggestion {suggestion_id} targets another segment")
-            proposed = suggestion["proposed_text"]
-            if supplied_text is not None and supplied_text != proposed:
-                raise ValueError(
-                    "new_text must match the suggestion's proposed_text; omit it"
-                )
-            is_delete = suggestion["type"] == "delete"
-            cleaned_text = proposed
-            suggestion["status"] = "applied"
-            suggestion["applied_text"] = cleaned_text
-        else:
-            raise ValueError("source must be 'user_request' or 'agent_suggestion:<id>'")
-
-        if is_delete:
-            if len(state.segments) <= 1:
-                raise ValueError("cannot delete the last remaining transcript segment")
-            state.segments.pop(segment_id)
-        else:
-            state.segments[segment_id]["text"] = cleaned_text
-
+        pending_before = _pending_suggestions()
+        _remove_reviewed_segment(segment_id)
+        suggestion_id = _append_user_suggestion(
+            segment_id, is_delete=True, text=None, reason=cleaned_reason
+        )
         _persist_suggestions(state)
         _persist_reviewed(state)
-        action = "deleted" if is_delete else f"updated to '{cleaned_text}'"
         message = (
-            f"Applied {suggestion_id}: segment {segment_id} {action}\n\n"
+            f"Applied {suggestion_id}: segment {segment_id} deleted\n\n"
             f"{_persisted_transcript_table()}"
         )
         if pending_before > 0 and _pending_suggestions() == 0:
@@ -414,10 +481,12 @@ def build_transcript_tools(
         return message
 
     tools: dict[str, Callable[..., str]] = {
-        "propose_edit": propose_edit,
-        "propose_deletion": propose_deletion,
-        "apply_change": apply_change,
-        "reject_suggestion": reject_suggestion,
+        "write_suggestion": write_suggestion,
+        "edit_suggestion": edit_suggestion,
+        "delete_suggestion": delete_suggestion,
+        "edit_segment": edit_segment,
+        "write_segment": write_segment,
+        "delete_segment": delete_segment,
     }
     return tools, format_review_context(state)
 
@@ -430,7 +499,7 @@ def build_transcript_review_agent(
     provider: str | None = None,
     model_id: str | None = None,
 ) -> Agent:
-    """Build the Phase 7 Transcript Review Agent for a single chat turn.
+    """Build the Transcript Review Agent for a single chat turn.
 
     Stateless by design: call this again on every user message. The tools reload
     the review state from `suggestions.json` and `reviewed.json`, and the
@@ -448,10 +517,12 @@ def build_transcript_review_agent(
         instructions=TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS,
         additional_context=context,
         tools=[
-            tools["propose_edit"],
-            tools["propose_deletion"],
-            tools["apply_change"],
-            tools["reject_suggestion"],
+            tools["write_suggestion"],
+            tools["edit_suggestion"],
+            tools["delete_suggestion"],
+            tools["edit_segment"],
+            tools["write_segment"],
+            tools["delete_segment"],
         ],
         telemetry=False,
     )

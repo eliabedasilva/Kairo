@@ -10,6 +10,7 @@ from kairo.agents.agent_panels import (
     build_panels_tools,
 )
 from kairo.agents.prompts import (
+    NEXT_STEP_AFTER_PANELS,
     PANELS_AGENT_INSTRUCTIONS,
     PANELS_AGENT_NAME,
     PANELS_AGENT_ROLE,
@@ -75,6 +76,18 @@ def _default_ranges() -> list[list[int]]:
     return [[0, 0], [1, 1], [2, 2], [3, 3], [4, 5], [6, 6]]
 
 
+def _write_panels(tools, cut_id: str = "C1", **overrides) -> str:
+    values = {
+        "cut_id": cut_id,
+        "panel_ranges": _default_ranges(),
+        "status": "proposed",
+        "reason": "proposed for user decision",
+        "why": "P1 hooks on segment 0, P5 merges same speaker 4-5, P6 closes on 6.",
+    }
+    values.update(overrides)
+    return tools["write_panels"](**values)
+
+
 def test_build_initializes_artifacts_without_touching_inputs(tmp_path: Path):
     source, cuts, candidates, panels = _paths(tmp_path)
     original_transcript = _write_transcript(source)
@@ -91,18 +104,15 @@ def test_build_initializes_artifacts_without_touching_inputs(tmp_path: Path):
     assert "No panel proposals exist yet." in context
 
 
-def test_propose_panels_derives_text_times_words_and_registers_proposed(tmp_path: Path):
+def test_write_panels_derives_text_times_words_and_registers_proposed(tmp_path: Path):
     source, cuts, candidates, panels = _paths(tmp_path)
     _write_transcript(source)
     _write_cuts(cuts)
     tools, _context = build_panels_tools(source, cuts, candidates, panels)
 
-    msg = tools["propose_panels"](
-        cut_id="C1",
-        panel_ranges=_default_ranges(),
-        why="P1 hooks on segment 0, P5 merges same speaker 4-5, P6 closes on 6.",
-    )
-    assert "Proposed 6 panels for C1" in msg
+    msg = _write_panels(tools)
+    assert "Saved 6 panels for C1" in msg
+    assert "| cut_id | status | panel | segments | start | end | text |" in msg
 
     saved = _load(candidates)
     assert len(saved) == 1
@@ -135,67 +145,82 @@ def test_propose_panels_derives_text_times_words_and_registers_proposed(tmp_path
     assert _load(panels) == []
 
 
-def test_propose_panels_guardrails(tmp_path: Path):
+def test_write_panels_guardrails_and_replacement_in_any_status(tmp_path: Path):
     source, cuts, candidates, panels = _paths(tmp_path)
     _write_transcript(source)
     _write_cuts(cuts)
     tools, _context = build_panels_tools(source, cuts, candidates, panels)
 
     with pytest.raises(ValueError, match="unknown cut_id"):
-        tools["propose_panels"]("C99", _default_ranges(), "why")
-    with pytest.raises(ValueError, match="why must not be empty"):
-        tools["propose_panels"]("C1", _default_ranges(), "   ")
+        _write_panels(tools, cut_id="C99")
+    with pytest.raises(ValueError, match="reason must not be empty"):
+        _write_panels(tools, reason="   ")
+    with pytest.raises(ValueError, match="status must be"):
+        _write_panels(tools, status="maybe")
     with pytest.raises(ValueError, match="exactly 6 items"):
-        tools["propose_panels"]("C1", [[0, 0], [1, 1]], "why")
+        _write_panels(tools, panel_ranges=[[0, 0], [1, 1]])
     with pytest.raises(ValueError, match="must be a \\[start_segment, end_segment\\] pair"):
-        tools["propose_panels"]("C1", [[0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]], "why")
+        _write_panels(tools, panel_ranges=[[0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]])
     with pytest.raises(ValueError, match="end_segment must be >= start_segment"):
-        tools["propose_panels"]("C1", [[1, 0], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]], "why")
+        _write_panels(
+            tools, panel_ranges=[[1, 0], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]]
+        )
     with pytest.raises(ValueError, match="outside cut C1"):
-        tools["propose_panels"]("C1", [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [8, 8]], "why")
+        _write_panels(
+            tools, panel_ranges=[[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [8, 8]]
+        )
     with pytest.raises(ValueError, match="ordered and non-overlapping"):
-        tools["propose_panels"]("C1", [[0, 1], [1, 2], [3, 3], [4, 4], [5, 5], [6, 6]], "why")
+        _write_panels(
+            tools, panel_ranges=[[0, 1], [1, 2], [3, 3], [4, 4], [5, 5], [6, 6]]
+        )
     with pytest.raises(ValueError, match="at most 2"):
-        tools["propose_panels"]("C1", [[0, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7]], "why")
+        _write_panels(
+            tools, panel_ranges=[[0, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7]]
+        )
 
-    tools["propose_panels"]("C1", _default_ranges(), "first proposal")
-    with pytest.raises(ValueError, match="already exist"):
-        tools["propose_panels"]("C1", _default_ranges(), "duplicate proposal")
+    _write_panels(tools)
+    # Any status can be overwritten/replaced.
+    _write_panels(tools, status="confirmed", reason="user approved")
+    assert len(_load(candidates)) == 1
+    assert _load(candidates)[0]["status"] == "confirmed"
+    _write_panels(tools, status="discarded", reason="user rejected")
+    assert len(_load(candidates)) == 1
+    assert _load(candidates)[0]["status"] == "discarded"
+    assert _load(panels) == []
 
 
-def test_word_limit_blocks_multi_segment_above_20_words_but_allows_single_segment(tmp_path: Path):
+def test_word_limit_blocks_multi_segment_above_20_words_but_allows_single_segment(
+    tmp_path: Path,
+):
     source, cuts, candidates, panels = _paths(tmp_path)
     segments = [
         {"start": float(i) * 2.0, "end": float(i) * 2.0 + 2.0, "text": f"w{i} " * 12}
         for i in range(8)
     ]
-    # Segment 0 alone has 24 words (single segment > 20 words allowed so cut isn't deadlocked).
     segments[0]["text"] = " ".join(f"word{i}" for i in range(24))
     source.write_text(json.dumps(segments, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_cuts(cuts)
 
     tools, _context = build_panels_tools(source, cuts, candidates, panels)
-
-    # Merging segments 4 and 5 produces 24 words across 2 segments -> rejected.
     with pytest.raises(ValueError, match="words across 2 segments"):
-        tools["propose_panels"]("C1", [[0, 0], [1, 1], [2, 2], [3, 3], [4, 5], [6, 6]], "why")
-
-    # Single segments (including segment 0 with 24 words) succeed.
-    msg = tools["propose_panels"](
-        "C1", [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]], "single-segment panels"
+        _write_panels(
+            tools, panel_ranges=[[0, 0], [1, 1], [2, 2], [3, 3], [4, 5], [6, 6]]
+        )
+    msg = _write_panels(
+        tools, panel_ranges=[[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]]
     )
-    assert "Proposed 6 panels for C1" in msg
+    assert "Saved 6 panels for C1" in msg
     assert _load(candidates)[0]["panels"][0]["words"] == 24
 
 
-def test_update_panel_only_on_proposed_and_revalidates_grid(tmp_path: Path):
+def test_edit_panel_works_in_any_status_and_updates_panels_json(tmp_path: Path):
     source, cuts, candidates, panels = _paths(tmp_path)
     _write_transcript(source)
     _write_cuts(cuts)
     tools, _context = build_panels_tools(source, cuts, candidates, panels)
 
-    tools["propose_panels"]("C1", _default_ranges(), "initial")
-    msg = tools["update_panel"](
+    _write_panels(tools)
+    msg = tools["edit_panel"](
         cut_id="C1",
         panel_index=6,
         start_segment=6,
@@ -208,90 +233,73 @@ def test_update_panel_only_on_proposed_and_revalidates_grid(tmp_path: Path):
     assert p6["end_segment"] == 7
     assert p6["end"] == 16.0
 
-    with pytest.raises(ValueError, match="panel_index must be between 1 and 6"):
-        tools["update_panel"]("C1", 7, 6, 7, "bad index")
-    with pytest.raises(ValueError, match="ordered and non-overlapping"):
-        tools["update_panel"]("C1", 6, 5, 7, "overlaps P5")
+    confirmed = tools["edit_panel"](
+        "C1", 6, "user approved the grid", status="confirmed"
+    )
+    assert NEXT_STEP_AFTER_PANELS in confirmed
+    assert len(_load(panels)) == 1
+    assert _load(panels)[0]["panels"][5]["start_segment"] == 6
 
-    tools["decide_panels"]("C1", "confirmed", "user approved")
-    with pytest.raises(ValueError, match="are not proposed"):
-        tools["update_panel"]("C1", 6, 6, 6, "cannot edit confirmed")
-
-
-def test_decide_panels_confirms_and_can_change_until_finalized(tmp_path: Path):
-    source, cuts, candidates, panels = _paths(tmp_path)
-    _write_transcript(source)
-    _write_cuts(cuts)
-    tools, _context = build_panels_tools(source, cuts, candidates, panels)
-
-    tools["propose_panels"]("C1", _default_ranges(), "initial")
-    tools["decide_panels"]("C1", "discarded", "user rejected")
-    assert _load(candidates)[0]["status"] == "discarded"
-
-    tools["decide_panels"]("C1", "confirmed", "user changed their mind")
+    # Confirmed panels remain editable in any status.
+    edited = tools["edit_panel"](
+        cut_id="C1",
+        panel_index=6,
+        start_segment=6,
+        end_segment=6,
+        reason="user narrowed P6 after approval",
+    )
+    assert "status=confirmed" in edited
     assert _load(candidates)[0]["status"] == "confirmed"
+    assert _load(panels)[0]["panels"][5]["end_segment"] == 6
 
-    with pytest.raises(ValueError, match="decision must be"):
-        tools["decide_panels"]("C1", "maybe", "invalid")
+    with pytest.raises(ValueError, match="panel_index must be between 1 and 6"):
+        tools["edit_panel"]("C1", 7, "bad index", start_segment=6, end_segment=6)
+    with pytest.raises(ValueError, match="ordered and non-overlapping"):
+        tools["edit_panel"]("C1", 6, "overlaps P5", start_segment=5, end_segment=7)
+    with pytest.raises(ValueError, match="provide start_segment"):
+        tools["edit_panel"]("C1", 6, "nothing to change")
+    with pytest.raises(ValueError, match="status must be"):
+        tools["edit_panel"]("C1", 6, "bad status", status="maybe")
+
+
+def test_delete_panels_any_status_removes_grid_and_updates_panels_json(tmp_path: Path):
+    source, cuts, candidates, panels = _paths(tmp_path)
+    _write_transcript(source)
+    _write_cuts(cuts)
+    tools, _context = build_panels_tools(source, cuts, candidates, panels)
+
+    _write_panels(tools, status="confirmed", reason="user approved")
+    assert len(_load(panels)) == 1
+    msg = tools["delete_panels"]("C1", "user asked to remove the grid")
+    assert "Deleted panels for C1" in msg
+    assert _load(candidates) == []
+    assert _load(panels) == []
     with pytest.raises(ValueError, match="no panel candidate exists"):
-        tools["decide_panels"]("C2", "confirmed", "not proposed yet")
+        tools["delete_panels"]("C1", "already gone")
 
 
-def test_create_panels_enters_confirmed_with_origin_user_and_can_replace_discarded(
-    tmp_path: Path,
-):
+def test_write_panels_confirmed_persists_ordered_panels_json(tmp_path: Path):
     source, cuts, candidates, panels = _paths(tmp_path)
     _write_transcript(source)
     _write_cuts(cuts)
     tools, _context = build_panels_tools(source, cuts, candidates, panels)
 
-    msg = tools["create_panels"](
+    _write_panels(
+        tools,
         cut_id="C2",
-        panel_ranges=[[2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 8]],
-        reason="user specified all 6 panels for C2",
+        panel_ranges=[[2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7]],
+        status="confirmed",
+        reason="approved C2",
     )
-    assert "Created and confirmed 6 panels for C2" in msg
-    entry = _load(candidates)[0]
-    assert entry["cut_id"] == "C2"
-    assert entry["origin"] == "user"
-    assert entry["status"] == "confirmed"
-
-    # Cannot overwrite an active proposed/confirmed entry with create_panels.
-    with pytest.raises(ValueError, match="already exist"):
-        tools["create_panels"](
-            "C2", [[2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7]], "duplicate"
-        )
-
-    # If discarded first, create_panels can replace it with the user's grid.
-    tools["decide_panels"]("C2", "discarded", "discard first")
-    tools["create_panels"](
-        "C2", [[2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [8, 9]], "user replaced discarded"
-    )
-    replaced = _load(candidates)[0]
-    assert replaced["status"] == "confirmed"
-    assert replaced["panels"][5]["start_segment"] == 8
-
-
-def test_finalize_requires_confirmed_and_writes_ordered_panels_json(tmp_path: Path):
-    source, cuts, candidates, panels = _paths(tmp_path)
-    _write_transcript(source)
-    _write_cuts(cuts)
-    tools, _context = build_panels_tools(source, cuts, candidates, panels)
-
-    tools["propose_panels"]("C2", [[2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7]], "c2")
-    with pytest.raises(ValueError, match="no confirmed panel sets"):
-        tools["finalize_panels"]()
-
-    tools["propose_panels"]("C1", _default_ranges(), "c1")
-    tools["decide_panels"]("C1", "confirmed", "approved C1")
-    msg = tools["finalize_panels"]()
-    assert "Finalized panels for 1 cut(s): C1" in msg
-
+    _write_panels(tools, cut_id="C1", status="confirmed", reason="approved C1")
     saved = _load(panels)
-    assert len(saved) == 1
-    assert saved[0]["cut_id"] == "C1"
+    assert [entry["cut_id"] for entry in saved] == ["C1", "C2"]
     assert saved[0]["reason"] == "approved C1"
     assert len(saved[0]["panels"]) == PANELS_COUNT
+
+    # Switching a confirmed grid to discarded removes it from panels.json.
+    _write_panels(tools, cut_id="C1", status="discarded", reason="revoked C1")
+    assert [entry["cut_id"] for entry in _load(panels)] == ["C2"]
 
 
 def test_stateless_rebuild_rehydrates_without_duplicates(tmp_path: Path):
@@ -300,22 +308,23 @@ def test_stateless_rebuild_rehydrates_without_duplicates(tmp_path: Path):
     _write_cuts(cuts)
 
     t1, _ctx1 = build_panels_tools(source, cuts, candidates, panels)
-    t1["propose_panels"]("C1", _default_ranges(), "c1")
-    t1["decide_panels"]("C1", "confirmed", "user approved")
+    _write_panels(t1)
+    t1["edit_panel"]("C1", 1, "user approved", status="confirmed")
 
     t2, ctx2 = build_panels_tools(source, cuts, candidates, panels)
     assert "C1 | segments 0-7 | status=confirmed" in ctx2
-    assert "Confirmed cut panel sets ready to finalize: 1" in ctx2
+    assert "Confirmed cut panel sets saved automatically for rendering: 1" in ctx2
 
-    t2["finalize_panels"]()
+    t2["edit_panel"]("C1", 1, "still approved", status="confirmed")
     assert len(_load(candidates)) == 1
     assert len(_load(panels)) == 1
 
 
-def test_reviewed_transcript_is_preferred_and_deleted_segments_are_handled(tmp_path: Path):
+def test_reviewed_transcript_is_preferred_and_deleted_segments_are_handled(
+    tmp_path: Path,
+):
     source, cuts, candidates, panels = _paths(tmp_path)
     original = _write_transcript(source, count=10)
-    # Delete segment 3 in reviewed.json (like breaking-bad cut C4 where segment 3 was deleted).
     reviewed = [seg for idx, seg in enumerate(original) if idx != 3]
     (tmp_path / "reviewed.json").write_text(
         json.dumps(reviewed, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -324,16 +333,13 @@ def test_reviewed_transcript_is_preferred_and_deleted_segments_are_handled(tmp_p
 
     tools, context = build_panels_tools(source, cuts, candidates, panels)
     assert "[segment_id=3]" not in context
-
-    # Touching deleted segment 3 as an endpoint is rejected.
     with pytest.raises(ValueError, match="touches a deleted segment"):
-        tools["propose_panels"](
-            "C1", [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]], "uses deleted 3"
+        _write_panels(
+            tools,
+            panel_ranges=[[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 5]],
         )
-
-    # Spanning [2, 4] when 3 is deleted covers exactly 2 active segments (2 and 4) -> valid!
-    tools["propose_panels"](
-        "C1", [[0, 0], [1, 1], [2, 4], [5, 5], [6, 6], [7, 7]], "skips deleted 3"
+    _write_panels(
+        tools, panel_ranges=[[0, 0], [1, 1], [2, 4], [5, 5], [6, 6], [7, 7]]
     )
     p3 = _load(candidates)[0]["panels"][2]
     assert p3["start_segment"] == 2
@@ -365,33 +371,29 @@ def test_build_panels_agent_wires_prompts_context_and_tools(tmp_path: Path, monk
     assert agent.db is None
     assert agent.tools is not None
     tool_names = [getattr(t, "__name__", getattr(t, "name", "")) for t in agent.tools]
-    assert tool_names == [
-        "propose_panels",
-        "update_panel",
-        "decide_panels",
-        "create_panels",
-        "finalize_panels",
-    ]
+    assert tool_names == ["write_panels", "edit_panel", "delete_panels"]
     assert candidates.is_file()
     assert panels.is_file()
 
 
-def test_build_panels_tools_allows_missing_or_empty_cuts_and_tools_fail_fast(tmp_path: Path):
+def test_build_panels_tools_allows_missing_or_empty_cuts_and_tools_fail_fast(
+    tmp_path: Path,
+):
     source, cuts, candidates, panels = _paths(tmp_path)
     _write_transcript(source)
 
-    # Missing cuts.json is allowed so the Panels Agent can be built on turn 1.
     tools_missing, ctx_missing = build_panels_tools(source, cuts, candidates, panels)
     assert "No finalized cuts exist in cuts.json yet." in ctx_missing
     assert "Cuts with panel candidates: 0/0" in ctx_missing
     with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
-        tools_missing["propose_panels"]("C1", _default_ranges(), "why")
+        _write_panels(tools_missing)
     with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
-        tools_missing["decide_panels"]("C1", "confirmed", "why")
+        tools_missing["edit_panel"]("C1", 1, "why", status="confirmed")
+    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
+        tools_missing["delete_panels"]("C1", "why")
 
-    # Empty cuts.json ([]) is also allowed.
     cuts.write_text("[]", encoding="utf-8")
     tools_empty, ctx_empty = build_panels_tools(source, cuts, candidates, panels)
     assert "No finalized cuts exist in cuts.json yet." in ctx_empty
     with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
-        tools_empty["create_panels"]("C1", _default_ranges(), "why")
+        _write_panels(tools_empty)
