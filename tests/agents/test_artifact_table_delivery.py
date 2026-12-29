@@ -333,6 +333,11 @@ def test_prompts_enforce_canonical_headers_review_rubric_and_implicit_finalizati
     assert "never call `write_cut` again" in find_lower
     assert "do not also ask it to delete segments separately" in team_lower
     assert "never to recreate existing cuts or ranges with `write_cut`" in team_lower
+    assert "if the user asks for a segment outside the cut" in panels_lower
+    assert "cut must be expanded by the find agent first" in panels_lower
+    assert "first delegate to find agent" in team_lower
+    assert "do not run these two delegations in parallel" in team_lower
+    assert "recreate the grid as `status='proposed'`" in team_lower
 
     for prompt in (transcript, find, panels, team):
         for old_tool in (
