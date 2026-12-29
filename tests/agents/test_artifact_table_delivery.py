@@ -296,6 +296,8 @@ def test_prompts_enforce_canonical_headers_review_rubric_and_implicit_finalizati
 
     for prompt in (transcript, find, panels, team):
         assert "never translate column names" in prompt.lower()
+        assert "canonical table" in prompt.lower()
+        assert "custom summary table" in prompt.lower()
 
     transcript_lower = transcript.lower()
     find_lower = find.lower()
@@ -325,6 +327,12 @@ def test_prompts_enforce_canonical_headers_review_rubric_and_implicit_finalizati
     assert "clear" in team_lower and "confirmation" in team_lower
     assert "short follow-up replies" in team_lower
     assert "opening assistant message" in team_lower
+    assert "already removes that segment" in transcript_lower
+    assert "never also call `delete_segment`" in transcript_lower
+    assert "only creates a new cut" in find_lower
+    assert "never call `write_cut` again" in find_lower
+    assert "do not also ask it to delete segments separately" in team_lower
+    assert "never to recreate existing cuts or ranges with `write_cut`" in team_lower
 
     for prompt in (transcript, find, panels, team):
         for old_tool in (
