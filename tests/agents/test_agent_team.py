@@ -12,7 +12,9 @@ import kairo.agents.agent_panels as pmod
 import kairo.agents.agent_team as tmod
 import kairo.agents.agent_transcript as rmod
 from kairo.agents.agent_team import (
+    AUTONOMOUS_MODE_DIRECTIVE,
     build_kairo_team,
+    detect_autonomous_request,
     format_team_context,
     load_team_state,
     run_team_turn,
@@ -50,7 +52,7 @@ def _stub_models(monkeypatch) -> None:
     monkeypatch.setattr(tmod, "build_model", fake)
 
 
-def test_build_kairo_team_wires_stateful_session_dynamic_members_and_artifacts(
+def test_build_kairo_team_wires_stateful_coordinator_and_artifacts(
     tmp_path: Path, monkeypatch
 ):
     _stub_models(monkeypatch)
@@ -61,9 +63,9 @@ def test_build_kairo_team_wires_stateful_session_dynamic_members_and_artifacts(
 
     assert team.name == KAIRO_TEAM_NAME
     assert team.role == KAIRO_TEAM_ROLE
-    assert team.mode == TeamMode.route
-    assert team.respond_directly is True
-    assert team.determine_input_for_members is False
+    assert team.mode == TeamMode.coordinate
+    assert team.respond_directly is False
+    assert team.determine_input_for_members is True
     assert team.add_member_tools_to_context is True
     assert team.cache_callables is False
     assert team.session_id == "test-session-1"
@@ -100,7 +102,6 @@ def test_load_team_state_and_dynamic_member_refresh_reflect_all_three_stages(
     source = tmp_path / "clip.json"
     _write_transcript(source, count=8)
 
-    # Single stateful team instance before any tools run.
     team = build_kairo_team(source)
     initial = load_team_state(source)
     assert initial["transcript"]["total_segments"] == 8
@@ -121,22 +122,29 @@ def test_load_team_state_and_dynamic_member_refresh_reflect_all_three_stages(
 
     # Drive Stage 1 (Transcript Review), Stage 2 (Find), and Stage 3 (Panels) via tools.
     r_tools, _ = rmod.build_transcript_tools(source)
-    r_tools["propose_deletion"](0, "low-narrative opening exclamation")
-    r_tools["apply_change"](0, "user approved deletion", "agent_suggestion:S1")
+    r_tools["write_suggestion"](0, None, "low-narrative opening exclamation")
+    r_tools["edit_suggestion"]("S1", status="applied")
 
     f_tools, _ = fmod.build_find_tools(source)
-    f_tools["propose_cut"](1, 7, "Main Arc", "short line number 1 here", "complete arc", [1, 7])
-    f_tools["decide_cut"]("C1", "confirmed", "user confirmed C1")
-    f_tools["finalize_cuts"]()
+    f_tools["write_cut"](
+        1,
+        7,
+        "Main Arc",
+        "short line number 1 here",
+        "complete arc",
+        "confirmed",
+        "user confirmed C1",
+        [1, 7],
+    )
 
     p_tools, _ = pmod.build_panels_tools(source)
-    p_tools["propose_panels"](
+    p_tools["write_panels"](
         "C1",
         [[1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 7]],
+        "confirmed",
+        "user confirmed panels",
         "6 beats across segments 1-7",
     )
-    p_tools["decide_panels"]("C1", "confirmed", "user confirmed panels")
-    p_tools["finalize_panels"]()
 
     state = load_team_state(source)
     assert state["transcript"]["total_segments"] == 8
@@ -200,9 +208,9 @@ def test_run_team_turn_reuses_stateful_team_and_rehydrates_artifacts_each_turn(
             member = by_name[TRANSCRIPT_REVIEW_AGENT_NAME]
             tools = {t.__name__: t for t in member.tools}
             if "propose" in msg_lower:
-                out = tools["propose_edit"](0, "edited line 0", "phonetic loanword")
+                out = tools["write_suggestion"](0, "edited line 0", "phonetic loanword")
             else:
-                out = tools["apply_change"](0, "approved S1", "agent_suggestion:S1")
+                out = tools["edit_suggestion"]("S1", status="applied")
             return _FakeTeamRunOutput(
                 content=out,
                 member_responses=[_FakeMemberRun(agent_name=member.name, content=out)],
@@ -211,9 +219,15 @@ def test_run_team_turn_reuses_stateful_team_and_rehydrates_artifacts_each_turn(
         if "cut" in msg_lower:
             member = by_name[FIND_AGENT_NAME]
             tools = {t.__name__: t for t in member.tools}
-            out1 = tools["create_cut"](0, 6, "user requested cut 0-6")
-            out2 = tools["finalize_cuts"]()
-            out = f"{out1} | {out2}"
+            out = tools["write_cut"](
+                0,
+                6,
+                "Requested cut",
+                "short line number 0 here",
+                "user requested cut 0-6",
+                "confirmed",
+                "user requested cut 0-6",
+            )
             return _FakeTeamRunOutput(
                 content=out,
                 member_responses=[_FakeMemberRun(agent_name=member.name, content=out)],
@@ -221,13 +235,12 @@ def test_run_team_turn_reuses_stateful_team_and_rehydrates_artifacts_each_turn(
 
         member = by_name[PANELS_AGENT_NAME]
         tools = {t.__name__: t for t in member.tools}
-        out1 = tools["create_panels"](
+        out = tools["write_panels"](
             "C1",
             [[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [5, 6]],
+            "confirmed",
             "user requested 6 panels for C1",
         )
-        out2 = tools["finalize_panels"]()
-        out = f"{out1} | {out2}"
         return _FakeTeamRunOutput(
             content=out,
             member_responses=[_FakeMemberRun(agent_name=member.name, content=out)],
@@ -240,26 +253,128 @@ def test_run_team_turn_reuses_stateful_team_and_rehydrates_artifacts_each_turn(
 
     team = build_kairo_team(source, session_id="shared-session")
 
-    # Turn 1: propose a transcript review edit on the shared team instance.
     turn1 = run_team_turn("Please review and propose edits", source, team=team)
     assert turn1["member"] == TRANSCRIPT_REVIEW_AGENT_NAME
     assert "Proposed edit S1" in turn1["reply"]
     assert turn1["state"]["review"]["counts"]["pending"] == 1
 
-    # Turn 2: approve S1 on the same team instance; dynamic member factory reloads S1 from disk.
     turn2 = run_team_turn("Approve S1", source, team=team)
     assert turn2["member"] == TRANSCRIPT_REVIEW_AGENT_NAME
     assert turn2["state"]["review"]["counts"]["applied"] == 1
     assert turn2["state"]["transcript"]["segments"][0]["text"] == "edited line 0"
 
-    # Turn 3: create and finalize a cut.
-    turn3 = run_team_turn("Create and finalize cut 0-6", source, team=team)
+    turn3 = run_team_turn("Create and confirm cut 0-6", source, team=team)
     assert turn3["member"] == FIND_AGENT_NAME
     assert turn3["state"]["find"]["counts"]["finalized"] == 1
 
-    # Turn 4: create and finalize panels for C1.
-    turn4 = run_team_turn("Select and finalize panels for C1", source, team=team)
+    turn4 = run_team_turn("Confirm panels for C1", source, team=team)
     assert turn4["member"] == PANELS_AGENT_NAME
     assert turn4["state"]["panels"]["counts"]["finalized"] == 1
     assert len(turn4["state"]["panels"]["panels"][0]["panels"]) == 6
     assert "finalized panel sets in panels.json: 1 [C1]" in (team.additional_context or "")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "faça tudo sozinho",
+        "Faça tudo por conta própria, por favor",
+        "pode fazer tudo sozinho do começo ao fim",
+        "do it all yourself",
+        "Please do everything yourself without asking",
+        "run the whole pipeline yourself",
+    ],
+)
+def test_detect_autonomous_request_accepts_explicit_requests(message: str):
+    assert detect_autonomous_request(message) is True
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "",
+        "review the transcript",
+        "não faça tudo sozinho",
+        "do not do everything yourself",
+        "never do it all yourself",
+        "you can't do it all",
+    ],
+)
+def test_detect_autonomous_request_rejects_normal_and_negated_messages(message: str):
+    assert detect_autonomous_request(message) is False
+
+
+def test_format_team_context_includes_autonomous_directive_only_when_requested(
+    tmp_path: Path, monkeypatch
+):
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source)
+    build_kairo_team(source)
+    state = load_team_state(source)
+
+    normal = format_team_context(state)
+    autonomous = format_team_context(state, autonomous=True)
+
+    assert "AUTONOMOUS MODE" not in normal
+    assert AUTONOMOUS_MODE_DIRECTIVE in autonomous
+    assert "Clear" in AUTONOMOUS_MODE_DIRECTIVE
+    assert "confirmation" in AUTONOMOUS_MODE_DIRECTIVE
+
+
+def test_run_team_turn_enables_autonomous_directive_for_one_turn_only(
+    tmp_path: Path, monkeypatch
+):
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source)
+    seen: list[tuple[str, bool, str]] = []
+
+    def _capture_team_run(self, message: str):
+        seen.append(
+            (
+                message,
+                bool(getattr(self, "_kairo_autonomous_mode", False)),
+                self.additional_context or "",
+            )
+        )
+        return _FakeTeamRunOutput(
+            content="ok",
+            member_responses=[_FakeMemberRun(agent_name=KAIRO_TEAM_NAME, content="ok")],
+        )
+
+    monkeypatch.setattr(tmod.Team, "run", _capture_team_run)
+
+    team = build_kairo_team(source, session_id="autonomy-session")
+    run_team_turn("faça tudo sozinho", source, team=team)
+    run_team_turn("agora só revise a transcrição", source, team=team)
+
+    assert seen[0][1] is True
+    assert "AUTONOMOUS MODE" in seen[0][2]
+    assert "Clear" in seen[0][2]
+    assert seen[1][1] is False
+    assert "AUTONOMOUS MODE" not in seen[1][2]
+    assert "AUTONOMOUS MODE" not in (team.additional_context or "")
+    assert getattr(team, "_kairo_autonomous_mode", False) is False
+
+
+def test_run_team_turn_returns_member_only_for_a_single_member_response(
+    tmp_path: Path, monkeypatch
+):
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source)
+
+    def _multi_team_run(self, message: str):
+        return _FakeTeamRunOutput(
+            content="done",
+            member_responses=[
+                _FakeMemberRun(agent_name=TRANSCRIPT_REVIEW_AGENT_NAME, content="a"),
+                _FakeMemberRun(agent_name=FIND_AGENT_NAME, content="b"),
+            ],
+        )
+
+    monkeypatch.setattr(tmod.Team, "run", _multi_team_run)
+    result = run_team_turn("do everything", source)
+    assert result["member"] is None
+    assert result["reply"] == "done"

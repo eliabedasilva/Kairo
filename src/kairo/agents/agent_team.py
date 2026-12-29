@@ -9,6 +9,7 @@ via an uncached callable factory (`cache_callables=False`).
 
 import argparse
 import json
+import re
 import shutil
 import tempfile
 from pathlib import Path
@@ -31,14 +32,70 @@ from kairo.agents.prompts import (
     TRANSCRIPT_REVIEW_AGENT_NAME,
 )
 from kairo.config.providers import build_model
+from kairo.render.invalidation import (
+    DownstreamPaths,
+    downstream_paths_for_transcript,
+)
 from kairo.transcript.segments import load_transcript_file, rehydrate_segments
 
 __all__ = [
+    "AUTONOMOUS_MODE_DIRECTIVE",
     "build_kairo_team",
+    "detect_autonomous_request",
     "format_team_context",
     "load_team_state",
     "run_team_turn",
 ]
+
+AUTONOMOUS_MODE_DIRECTIVE = (
+    "AUTONOMOUS MODE (explicit user request for THIS turn only): the user explicitly asked "
+    "the coordinator to do everything alone. Conduct all remaining chat stages yourself "
+    "without waiting for intermediate approvals: review and edit/delete the transcript as "
+    "needed, propose and confirm the best cuts, propose and confirm the panels, and finish "
+    "with the Previews tab next step. This authorization ends with this turn and does NOT "
+    "cover Clear or video upload/replacement, which always require explicit user "
+    "confirmation in the interface."
+)
+
+_AUTONOMOUS_PATTERNS = [
+    re.compile(r"\bfa[cç]a\s+tudo\s+sozinh[oa]\b"),
+    re.compile(r"\bfa[cç]a\s+tudo\s+por\s+conta\s+pr[oó]pria\b"),
+    re.compile(r"\bpode[ms]?\s+fazer\s+tudo\s+sozinh[oa]\b"),
+    re.compile(r"\bfa[cç]a\s+(?:o\s+)?(?:pipeline|fluxo|processo)\s+inteiro\s+sozinh[oa]\b"),
+    re.compile(r"\btoque\s+(?:o\s+)?(?:pipeline|fluxo|processo)\s+sozinh[oa]\b"),
+    re.compile(r"\bresolva\s+tudo\s+sozinh[oa]\b"),
+    re.compile(r"\bfa[cç]a\s+tudo\s+sem\s+perguntar\b"),
+    re.compile(r"\bfa[cç]a\s+tudo\s+voc[eê]\s+mesm[oa]\b"),
+    re.compile(r"\bdo\s+it\s+all\s+yourself\b"),
+    re.compile(r"\bdo\s+everything\s+yourself\b"),
+    re.compile(r"\bdo\s+everything\s+(?:by\s+yourself|on\s+your\s+own)\b"),
+    re.compile(r"\bhandle\s+(?:everything|it\s+all)\s+yourself\b"),
+    re.compile(r"\byou\s+can\s+do\s+it\s+all\b"),
+    re.compile(r"\brun\s+(?:the\s+)?(?:whole\s+)?(?:pipeline|flow|process)\s+yourself\b"),
+    re.compile(r"\bdo\s+everything\s+without\s+asking\b"),
+    re.compile(r"\btake\s+it\s+from\s+here\s+and\s+do\s+everything\b"),
+    re.compile(r"\btake\s+care\s+of\s+everything\s+yourself\b"),
+]
+_NEGATION_TOKENS = {"não", "nao", "never", "nunca", "don't", "dont", "not", "jamais"}
+
+
+def detect_autonomous_request(message: str) -> bool:
+    """Detect an explicit request for the coordinator to do everything alone.
+
+    Only explicit phrases in Portuguese or English trigger the one-turn
+    autonomous mode. Negated phrases (e.g. 'não faça tudo sozinho',
+    'do not do everything yourself') do not trigger it.
+    """
+    normalized = " ".join(str(message or "").lower().split())
+    if not normalized:
+        return False
+    for pattern in _AUTONOMOUS_PATTERNS:
+        for match in pattern.finditer(normalized):
+            prefix_tokens = re.findall(r"[\w'’]+", normalized[: match.start()])
+            if any(token in _NEGATION_TOKENS for token in prefix_tokens[-2:]):
+                continue
+            return True
+    return False
 
 
 def _resolve_team_paths(
@@ -182,7 +239,7 @@ def load_team_state(
     }
 
 
-def format_team_context(state: dict) -> str:
+def format_team_context(state: dict, *, autonomous: bool = False) -> str:
     """Format a compact PIPELINE STATE summary injected into the Team leader."""
     tr = state["transcript"]
     rev = state["review"]
@@ -226,6 +283,8 @@ def format_team_context(state: dict) -> str:
             f"[{panel_final_ids}]"
         ),
     ]
+    if autonomous:
+        lines.extend(["", AUTONOMOUS_MODE_DIRECTIVE])
     return "\n".join(lines)
 
 
@@ -261,6 +320,15 @@ def build_kairo_team(
     )
     team_ref: list[Team] = []
 
+    default_downstream = downstream_paths_for_transcript(paths["transcript"])
+    downstream = DownstreamPaths(
+        panel_candidates=paths["panel_candidates"],
+        panels=paths["panels"],
+        render=default_downstream.render,
+        preview_dir=default_downstream.preview_dir,
+        outputs_dir=default_downstream.outputs_dir,
+    )
+
     def _build_members(team: Team | None = None) -> list[Agent]:
         review_agent = build_transcript_review_agent(
             paths["transcript"],
@@ -273,6 +341,7 @@ def build_kairo_team(
             paths["transcript"],
             candidates_path=paths["candidates"],
             cuts_path=paths["cuts"],
+            downstream_paths=downstream,
             provider=provider,
             model_id=model_id,
         )
@@ -281,6 +350,7 @@ def build_kairo_team(
             cuts_path=paths["cuts"],
             candidates_path=paths["panel_candidates"],
             panels_path=paths["panels"],
+            downstream_paths=downstream,
             provider=provider,
             model_id=model_id,
         )
@@ -295,7 +365,10 @@ def build_kairo_team(
         )
         target_team = team or (team_ref[0] if team_ref else None)
         if target_team is not None:
-            target_team.additional_context = format_team_context(current_state)
+            target_team.additional_context = format_team_context(
+                current_state,
+                autonomous=bool(getattr(target_team, "_kairo_autonomous_mode", False)),
+            )
         return [review_agent, find_agent, panels_agent]
 
     # Initialize artifacts on disk immediately at construction time.
@@ -313,7 +386,7 @@ def build_kairo_team(
     team = Team(
         name=KAIRO_TEAM_NAME,
         role=KAIRO_TEAM_ROLE,
-        mode=TeamMode.route,
+        mode=TeamMode.coordinate,
         model=build_model(provider, model_id=model_id),
         members=_build_members,
         cache_callables=False,
@@ -325,7 +398,7 @@ def build_kairo_team(
         num_history_runs=5,
         add_team_history_to_members=True,
         num_team_history_runs=3,
-        determine_input_for_members=False,
+        determine_input_for_members=True,
         add_member_tools_to_context=True,
         telemetry=False,
     )
@@ -334,18 +407,24 @@ def build_kairo_team(
 
 
 def _extract_routed_member(response: object) -> str | None:
+    names: list[str] = []
     member_responses = getattr(response, "member_responses", None) or []
     for member_run in member_responses:
         name = getattr(member_run, "agent_name", None) or getattr(
             member_run, "team_name", None
         )
-        if name:
-            return str(name)
-    tools = getattr(response, "tools", None) or []
-    for tool in tools:
-        tool_args = getattr(tool, "tool_args", None)
-        if isinstance(tool_args, dict) and tool_args.get("member_id"):
-            return str(tool_args["member_id"])
+        if name and str(name) not in names:
+            names.append(str(name))
+    if not names:
+        tools = getattr(response, "tools", None) or []
+        for tool in tools:
+            tool_args = getattr(tool, "tool_args", None)
+            if isinstance(tool_args, dict) and tool_args.get("member_id"):
+                name = str(tool_args["member_id"])
+                if name not in names:
+                    names.append(name)
+    if len(names) == 1:
+        return names[0]
     return None
 
 
@@ -383,7 +462,25 @@ def run_team_turn(
             model_id=model_id,
         )
     )
-    response = active_team.run(cleaned_message)
+    autonomous = detect_autonomous_request(cleaned_message)
+    previous_autonomous = bool(getattr(active_team, "_kairo_autonomous_mode", False))
+    active_team._kairo_autonomous_mode = autonomous
+    state_before = load_team_state(
+        transcript_path,
+        suggestions_path=suggestions_path,
+        reviewed_path=reviewed_path,
+        candidates_path=candidates_path,
+        cuts_path=cuts_path,
+        panel_candidates_path=panel_candidates_path,
+        panels_path=panels_path,
+    )
+    active_team.additional_context = format_team_context(
+        state_before, autonomous=autonomous
+    )
+    try:
+        response = active_team.run(cleaned_message)
+    finally:
+        active_team._kairo_autonomous_mode = previous_autonomous
     reply = str(getattr(response, "content", "") or "").strip()
     state = load_team_state(
         transcript_path,
@@ -394,7 +491,7 @@ def run_team_turn(
         panel_candidates_path=panel_candidates_path,
         panels_path=panels_path,
     )
-    active_team.additional_context = format_team_context(state)
+    active_team.additional_context = format_team_context(state, autonomous=False)
     return {
         "reply": reply,
         "member": _extract_routed_member(response),
