@@ -51,6 +51,7 @@ def test_output_for_rejects_path_traversal(tmp_path: Path):
 def test_preview_image_builds_the_fixed_path(tmp_path: Path):
     paths = RunPaths(root=tmp_path)
 
+    assert paths.preview_cut_dir("C1") == paths.preview_dir / "C1"
     assert (
         paths.preview_image("C1", 2, 3)
         == paths.preview_dir / "C1" / "p2_c3.png"
