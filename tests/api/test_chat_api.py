@@ -31,6 +31,42 @@ def test_run_chat_turn_uses_the_persisted_session(tmp_path, monkeypatch):
     assert calls["run"] == ("hi", paths.transcript, "team")
 
 
+def test_run_chat_turn_passes_the_persisted_initial_message_to_the_team(
+    tmp_path, monkeypatch
+):
+    import kairo.api.routes.chat as chat_mod
+    from kairo.agents.chat_store import ChatStore
+    from kairo.run.paths import RunPaths
+
+    calls: dict[str, object] = {}
+
+    def fake_build(transcript_path, *, db, session_id, initial_message=None):
+        calls["build"] = (transcript_path, db, session_id, initial_message)
+        return "team"
+
+    def fake_run(message, transcript_path, *, team):
+        calls["run"] = (message, transcript_path, team)
+        return {"reply": "ok", "member": None, "state": {}}
+
+    monkeypatch.setattr(chat_mod, "build_kairo_team", fake_build)
+    monkeypatch.setattr(chat_mod, "run_team_turn", fake_run)
+
+    paths = RunPaths(root=tmp_path)
+    store = ChatStore(tmp_path / "data" / "chat")
+    store.set_initial_message("initial transcript table plus question")
+
+    result = chat_mod.run_chat_turn("Pode procurar", paths, store)
+
+    assert result == {"reply": "ok", "member": None, "state": {}}
+    assert calls["build"] == (
+        paths.transcript,
+        store.db,
+        "kairo",
+        "initial transcript table plus question",
+    )
+    assert calls["run"] == ("Pode procurar", paths.transcript, "team")
+
+
 def test_chat_history_returns_store_messages(api: ApiHarness):
     api.chat.messages = [
         {"role": "user", "content": "hello", "created_at": 1},

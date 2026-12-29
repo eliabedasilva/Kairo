@@ -41,6 +41,57 @@ def _fake_model(*args, **kwargs) -> Model:
     return _FakeModel()
 
 
+class _CaptureModel(_FakeModel):
+    def __init__(self, captured: list[str]) -> None:
+        super().__init__()
+        self.captured = captured
+
+    def response(self, messages, **kwargs) -> ModelResponse:
+        self.captured.extend(str(getattr(message, "content", message)) for message in messages)
+        return super().response(messages, **kwargs)
+
+
+def test_chat_turn_sends_the_persisted_opening_message_to_the_model(
+    tmp_path: Path, monkeypatch
+):
+    from kairo.api.routes.chat import run_chat_turn
+    from kairo.run.paths import RunPaths
+
+    captured: list[str] = []
+    for module in (transcript_mod, find_mod, panels_mod, team_mod):
+        monkeypatch.setattr(module, "build_model", lambda *a, **k: _CaptureModel(captured))
+
+    paths = RunPaths(root=tmp_path)
+    paths.transcripts_dir.mkdir(parents=True)
+    (paths.transcript).write_text(
+        json.dumps(
+            [
+                {"start": 0.0, "end": 2.0, "text": "one"},
+                {"start": 2.0, "end": 4.0, "text": "two"},
+                {"start": 4.0, "end": 6.0, "text": "three"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    chat = ChatStore(paths.chat)
+    opening = (
+        "Esta é a transcrição atual:\n\n"
+        "| segment_id | start | end | text |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 0 | 0.00s | 2.00s | one |\n\n"
+        "Deseja que eu procure erros de transcrição (ASR)?"
+    )
+    chat.set_initial_message(opening)
+
+    result = run_chat_turn("Pode procurar", paths, chat)
+
+    assert result["reply"] == "fake reply"
+    joined = "\n".join(captured)
+    assert opening in joined
+    assert "OPENING ASSISTANT MESSAGE SHOWN IN THE CHAT" in joined
+    assert "PIPELINE STATE" in joined
+
+
 def test_real_team_persists_the_conversation_across_instances(
     tmp_path: Path, monkeypatch
 ):

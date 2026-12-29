@@ -323,6 +323,8 @@ def test_prompts_enforce_canonical_headers_review_rubric_and_implicit_finalizati
     assert "automatically discard the remaining proposed candidates" in team_lower
     assert "autonomous mode" in team_lower
     assert "clear" in team_lower and "confirmation" in team_lower
+    assert "short follow-up replies" in team_lower
+    assert "opening assistant message" in team_lower
 
     for prompt in (transcript, find, panels, team):
         for old_tool in (

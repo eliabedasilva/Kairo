@@ -376,7 +376,12 @@ KAIRO_TEAM_INSTRUCTIONS: list[str] = [
         "or 'confirm C1 and C2' for panels), delegate once with instructions to confirm the "
         "approved ones, automatically discard the remaining proposed candidates, persist the "
         "confirmed selection automatically, and present the updated table plus the next step. "
-        "Do not ask for a second confirmation."
+        "Do not ask for a second confirmation.\n"
+        "- Short follow-up replies (for example 'Pode procurar', 'sim', 'pode', 'yes', 'go "
+        "ahead', 'confirmo') usually answer the last assistant question or the OPENING "
+        "ASSISTANT MESSAGE shown in the chat context. Use that context and delegate to the "
+        "specialist responsible for the requested task instead of asking the user to repeat or "
+        "clarify the request."
     ),
     (
         "AUTONOMOUS MODE (explicit request only): the context contains an AUTONOMOUS MODE block "

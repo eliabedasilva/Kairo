@@ -40,12 +40,18 @@ from kairo.transcript.segments import load_transcript_file, rehydrate_segments
 
 __all__ = [
     "AUTONOMOUS_MODE_DIRECTIVE",
+    "OPENING_ASSISTANT_MESSAGE_HEADER",
     "build_kairo_team",
     "detect_autonomous_request",
     "format_team_context",
     "load_team_state",
     "run_team_turn",
 ]
+
+OPENING_ASSISTANT_MESSAGE_HEADER = (
+    "OPENING ASSISTANT MESSAGE SHOWN IN THE CHAT (authoritative conversation "
+    "context — short user replies may answer this message):"
+)
 
 AUTONOMOUS_MODE_DIRECTIVE = (
     "AUTONOMOUS MODE (explicit user request for THIS turn only): the user explicitly asked "
@@ -239,8 +245,13 @@ def load_team_state(
     }
 
 
-def format_team_context(state: dict, *, autonomous: bool = False) -> str:
-    """Format a compact PIPELINE STATE summary injected into the Team leader."""
+def format_team_context(
+    state: dict,
+    *,
+    autonomous: bool = False,
+    initial_message: str | None = None,
+) -> str:
+    """Format the dynamic Team context: pipeline state, opening message, autonomy."""
     tr = state["transcript"]
     rev = state["review"]
     fnd = state["find"]
@@ -283,6 +294,9 @@ def format_team_context(state: dict, *, autonomous: bool = False) -> str:
             f"[{panel_final_ids}]"
         ),
     ]
+    cleaned_initial = str(initial_message or "").strip()
+    if cleaned_initial:
+        lines.extend(["", OPENING_ASSISTANT_MESSAGE_HEADER, cleaned_initial])
     if autonomous:
         lines.extend(["", AUTONOMOUS_MODE_DIRECTIVE])
     return "\n".join(lines)
@@ -301,14 +315,17 @@ def build_kairo_team(
     model_id: str | None = None,
     session_id: str | None = None,
     db: BaseDb | None = None,
+    initial_message: str | None = None,
 ) -> Team:
     """Build the Phase 10 Agno Team with session memory and dynamic JSON rehydration.
 
     The returned `Team` instance can be reused across multiple turns (`team.run` or
     `team.print_response`). It preserves chat history in `db` (`InMemoryDb` by
     default) while rebuilding the three specialist members and refreshing
-    `PIPELINE STATE` from the JSON artifacts on every turn (`cache_callables=False`).
+    `PIPELINE STATE` and the opening assistant message from the persisted artifacts
+    on every turn (`cache_callables=False`).
     """
+    cleaned_initial = str(initial_message or "").strip() or None
     paths = _resolve_team_paths(
         transcript_path,
         suggestions_path=suggestions_path,
@@ -368,6 +385,9 @@ def build_kairo_team(
             target_team.additional_context = format_team_context(
                 current_state,
                 autonomous=bool(getattr(target_team, "_kairo_autonomous_mode", False)),
+                initial_message=getattr(
+                    target_team, "_kairo_initial_message", cleaned_initial
+                ),
             )
         return [review_agent, find_agent, panels_agent]
 
@@ -391,7 +411,9 @@ def build_kairo_team(
         members=_build_members,
         cache_callables=False,
         instructions=KAIRO_TEAM_INSTRUCTIONS,
-        additional_context=format_team_context(initial_state),
+        additional_context=format_team_context(
+            initial_state, initial_message=cleaned_initial
+        ),
         db=db if db is not None else InMemoryDb(),
         session_id=session_id or str(uuid4()),
         add_history_to_context=True,
@@ -402,6 +424,7 @@ def build_kairo_team(
         add_member_tools_to_context=True,
         telemetry=False,
     )
+    team._kairo_initial_message = cleaned_initial
     team_ref.append(team)
     return team
 
@@ -441,6 +464,7 @@ def run_team_turn(
     panels_path: str | Path | None = None,
     provider: str | None = None,
     model_id: str | None = None,
+    initial_message: str | None = None,
 ) -> dict:
     """Execute one chat turn (reusing `team` when provided) and return reply + state."""
     cleaned_message = str(message or "").strip()
@@ -460,8 +484,12 @@ def run_team_turn(
             panels_path=panels_path,
             provider=provider,
             model_id=model_id,
+            initial_message=initial_message,
         )
     )
+    if initial_message is not None:
+        active_team._kairo_initial_message = str(initial_message).strip() or None
+    resolved_initial = getattr(active_team, "_kairo_initial_message", None)
     autonomous = detect_autonomous_request(cleaned_message)
     previous_autonomous = bool(getattr(active_team, "_kairo_autonomous_mode", False))
     active_team._kairo_autonomous_mode = autonomous
@@ -475,7 +503,9 @@ def run_team_turn(
         panels_path=panels_path,
     )
     active_team.additional_context = format_team_context(
-        state_before, autonomous=autonomous
+        state_before,
+        autonomous=autonomous,
+        initial_message=resolved_initial,
     )
     try:
         response = active_team.run(cleaned_message)
@@ -491,7 +521,9 @@ def run_team_turn(
         panel_candidates_path=panel_candidates_path,
         panels_path=panels_path,
     )
-    active_team.additional_context = format_team_context(state, autonomous=False)
+    active_team.additional_context = format_team_context(
+        state, autonomous=False, initial_message=resolved_initial
+    )
     return {
         "reply": reply,
         "member": _extract_routed_member(response),

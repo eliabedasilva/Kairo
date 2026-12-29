@@ -13,6 +13,7 @@ import kairo.agents.agent_team as tmod
 import kairo.agents.agent_transcript as rmod
 from kairo.agents.agent_team import (
     AUTONOMOUS_MODE_DIRECTIVE,
+    OPENING_ASSISTANT_MESSAGE_HEADER,
     build_kairo_team,
     detect_autonomous_request,
     format_team_context,
@@ -315,11 +316,60 @@ def test_format_team_context_includes_autonomous_directive_only_when_requested(
 
     normal = format_team_context(state)
     autonomous = format_team_context(state, autonomous=True)
+    initial = format_team_context(
+        state, initial_message="Here is the current transcript:\n| 0 | hi |\nWhat next?"
+    )
 
     assert "AUTONOMOUS MODE" not in normal
+    assert OPENING_ASSISTANT_MESSAGE_HEADER not in normal
     assert AUTONOMOUS_MODE_DIRECTIVE in autonomous
     assert "Clear" in AUTONOMOUS_MODE_DIRECTIVE
     assert "confirmation" in AUTONOMOUS_MODE_DIRECTIVE
+    assert OPENING_ASSISTANT_MESSAGE_HEADER in initial
+    assert "Here is the current transcript:" in initial
+    assert "What next?" in initial
+    assert "AUTONOMOUS MODE" not in initial
+
+
+def test_build_kairo_team_injects_opening_message_into_turns(tmp_path: Path, monkeypatch):
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source)
+    seen_contexts: list[str] = []
+
+    def _capture_team_run(self, message: str):
+        seen_contexts.append(self.additional_context or "")
+        return _FakeTeamRunOutput(
+            content="ok",
+            member_responses=[_FakeMemberRun(agent_name=KAIRO_TEAM_NAME, content="ok")],
+        )
+
+    monkeypatch.setattr(tmod.Team, "run", _capture_team_run)
+    opening = (
+        "Esta é a transcrição atual:\n\n"
+        "| segment_id | start | end | text |\n"
+        "| --- | --- | --- | --- |\n"
+        "| 0 | 0.00s | 2.00s | short line number 0 here |\n\n"
+        "Deseja que eu procure erros de transcrição (ASR) e segmentos de baixo impacto?"
+    )
+    team = build_kairo_team(source, initial_message=opening)
+
+    assert OPENING_ASSISTANT_MESSAGE_HEADER in (team.additional_context or "")
+    assert opening in (team.additional_context or "")
+
+    result = run_team_turn("Pode procurar", source, team=team)
+
+    assert result["reply"] == "ok"
+    assert len(seen_contexts) == 1
+    assert OPENING_ASSISTANT_MESSAGE_HEADER in seen_contexts[0]
+    assert opening in seen_contexts[0]
+    assert opening in (team.additional_context or "")
+
+    # Rebuilding members on the same team keeps the opening context.
+    resolved = team.members(team=team)
+    assert len(resolved) == 3
+    assert OPENING_ASSISTANT_MESSAGE_HEADER in (team.additional_context or "")
+    assert opening in (team.additional_context or "")
 
 
 def test_run_team_turn_enables_autonomous_directive_for_one_turn_only(

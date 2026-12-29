@@ -73,6 +73,13 @@ class ChatStore:
             created_at = None
         return [{"role": "assistant", "content": content, "created_at": created_at}]
 
+    def initial_message(self) -> str | None:
+        """Return the persisted deterministic opening message shown in the chat."""
+        messages = self._initial_messages()
+        if not messages:
+            return None
+        return str(messages[0]["content"])
+
     def history(self) -> list[dict]:
         """Return normalized user/assistant messages from the persisted session.
 
