@@ -55,7 +55,9 @@ def test_history_is_normalized_from_persisted_runs(tmp_path: Path):
 
 def test_initial_message_is_shown_before_persisted_runs(tmp_path: Path):
     store = ChatStore(tmp_path / "chat")
+    assert store.initial_message() is None
     store.set_initial_message("initial table")
+    assert store.initial_message() == "initial table"
     _seed(store)
 
     history = store.history()
@@ -77,6 +79,7 @@ def test_clear_removes_initial_message(tmp_path: Path):
     assert store.exists() is True
     assert store.clear() is True
     assert ChatStore(path).history() == []
+    assert ChatStore(path).initial_message() is None
     assert ChatStore(path).exists() is False
 
 

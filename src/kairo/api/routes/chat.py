@@ -76,11 +76,14 @@ def build_initial_transcript_message(
 
 def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
     """Build the team for one turn with the persisted session and run it."""
-    team = build_kairo_team(
-        paths.transcript,
-        db=chat_store.db,
-        session_id=chat_store.session_id,
-    )
+    team_kwargs: dict[str, object] = {
+        "db": chat_store.db,
+        "session_id": chat_store.session_id,
+    }
+    initial_message = chat_store.initial_message()
+    if initial_message:
+        team_kwargs["initial_message"] = initial_message
+    team = build_kairo_team(paths.transcript, **team_kwargs)
     return run_team_turn(message, paths.transcript, team=team)
 
 

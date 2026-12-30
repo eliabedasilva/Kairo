@@ -29,6 +29,11 @@ class FakeChatStore:
             {"role": "assistant", "content": content, "created_at": None}
         ]
 
+    def initial_message(self) -> str | None:
+        if self.messages and self.messages[0].get("role") == "assistant":
+            return str(self.messages[0].get("content") or "") or None
+        return None
+
     def clear(self) -> bool:
         self.cleared += 1
         self.messages = []

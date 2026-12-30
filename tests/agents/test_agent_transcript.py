@@ -70,21 +70,22 @@ def test_builder_initializes_both_artifacts_without_changing_original(tmp_path: 
     assert "No suggestions exist yet." in context
 
 
-def test_propose_edit_registers_pending_suggestion_without_touching_transcript(tmp_path: Path):
+def test_write_suggestion_registers_pending_edit_and_deletion(tmp_path: Path):
     source, suggestions, reviewed = _paths(tmp_path)
     original = _write_sample_transcript(source)
 
     tools, _context = build_transcript_tools(source, suggestions, reviewed)
 
-    msg = tools["propose_edit"](
+    edit_msg = tools["write_suggestion"](
         1,
         "Foi quando decidi hackear você.",
         "Phonetic loanword mistranscription: raquear -> hackear",
     )
-    assert "Proposed edit S1" in msg
+    assert "Proposed edit S1" in edit_msg
+    delete_msg = tools["write_suggestion"](2, None, "Isolated laughter, weak caption")
+    assert "Proposed deletion S2" in delete_msg
 
     saved = _load(suggestions)
-    assert len(saved) == 1
     assert saved[0] == {
         "id": "S1",
         "segment_id": 1,
@@ -94,261 +95,181 @@ def test_propose_edit_registers_pending_suggestion_without_touching_transcript(t
         "origin": "agent",
         "status": "pending",
     }
+    assert saved[1]["type"] == "delete"
+    assert saved[1]["proposed_text"] is None
+    assert saved[1]["status"] == "pending"
     assert _load(reviewed) == original
     assert _load(source) == original
 
 
-def test_propose_deletion_registers_pending_suggestion(tmp_path: Path):
-    source, suggestions, reviewed = _paths(tmp_path)
-    original = _write_sample_transcript(source)
-
-    tools, _context = build_transcript_tools(source, suggestions, reviewed)
-
-    msg = tools["propose_deletion"](2, "Isolated laughter, weak 2x3 caption")
-    assert "Proposed deletion S1" in msg
-    saved = _load(suggestions)
-    assert saved[0]["type"] == "delete"
-    assert saved[0]["proposed_text"] is None
-    assert saved[0]["status"] == "pending"
-    assert _load(reviewed) == original
-
-
-def test_propose_tools_enforce_guardrails(tmp_path: Path):
+def test_write_suggestion_enforces_guardrails(tmp_path: Path):
     source, suggestions, reviewed = _paths(tmp_path)
     _write_sample_transcript(source)
     tools, _context = build_transcript_tools(source, suggestions, reviewed)
 
     with pytest.raises(ValueError, match="invalid segment_id"):
-        tools["propose_edit"](99, "texto", "reason")
+        tools["write_suggestion"](99, "texto", "reason")
     with pytest.raises(ValueError, match="proposed_text must not be empty"):
-        tools["propose_edit"](0, "   ", "reason")
+        tools["write_suggestion"](0, "   ", "reason")
     with pytest.raises(ValueError, match="identical"):
-        tools["propose_edit"](
+        tools["write_suggestion"](
             0,
             "olá tudo bem? olá tudo bem? olá tudo bem?",
             "no-op",
         )
     with pytest.raises(ValueError, match="reason must not be empty"):
-        tools["propose_edit"](0, "olá tudo bem?", "  ")
+        tools["write_suggestion"](0, "olá tudo bem?", "  ")
     with pytest.raises(ValueError, match="reason must not be empty"):
-        tools["propose_deletion"](2, "  ")
+        tools["write_suggestion"](2, None, "  ")
 
 
-def test_reject_suggestion_marks_rejected_and_blocks_apply(tmp_path: Path):
-    source, suggestions, reviewed = _paths(tmp_path)
-    original = _write_sample_transcript(source)
-    tools, _context = build_transcript_tools(source, suggestions, reviewed)
-
-    tools["propose_edit"](1, "Foi quando decidi hackear você.", "loanword")
-    msg = tools["reject_suggestion"]("S1")
-    assert "Rejected S1" in msg
-    assert _load(suggestions)[0]["status"] == "rejected"
-
-    with pytest.raises(ValueError, match="not pending"):
-        tools["reject_suggestion"]("S1")
-    with pytest.raises(ValueError, match="not pending"):
-        tools["apply_change"](
-            segment_id=1,
-            reason="loanword",
-            source="agent_suggestion:S1",
-        )
-    assert _load(reviewed) == original
-
-
-def test_apply_approved_suggestion_omits_new_text_and_uses_stored_text(tmp_path: Path):
+def test_edit_suggestion_applies_rejects_and_adjusts_in_any_status(tmp_path: Path):
     source, suggestions, reviewed = _paths(tmp_path)
     _write_sample_transcript(source)
     tools, _context = build_transcript_tools(source, suggestions, reviewed)
 
-    tools["propose_edit"](1, "Foi quando decidi hackear você.", "loanword")
-    msg = tools["apply_change"](
-        segment_id=1,
-        reason="user approved S1",
-        source="agent_suggestion:S1",
-    )
-    assert "Applied S1" in msg
+    tools["write_suggestion"](1, "Foi quando decidi hackear você.", "loanword")
+    rejected = tools["edit_suggestion"]("S1", status="rejected", reason="user refused")
+    assert "Rejected S1" in rejected
+    assert _load(suggestions)[0]["status"] == "rejected"
+    assert _load(reviewed)[1]["text"] == "Foi quando decidi raquear você."
 
-    saved_suggestions = _load(suggestions)
-    assert saved_suggestions[0]["status"] == "applied"
-    assert saved_suggestions[0]["applied_text"] == "Foi quando decidi hackear você."
-    saved_reviewed = _load(reviewed)
-    assert saved_reviewed[1] == {
-        "start": 2.4,
-        "end": 5.1,
-        "text": "Foi quando decidi hackear você.",
-    }
+    # Flexible: a rejected suggestion can be adjusted and later applied.
+    tools["edit_suggestion"](
+        "S1",
+        proposed_text="Foi quando decidi hackear você mesmo.",
+        reason="user changed their mind",
+    )
+    applied = tools["edit_suggestion"]("S1", status="applied")
+    assert "Applied S1" in applied
+    saved = _load(suggestions)[0]
+    assert saved["status"] == "applied"
+    assert saved["applied_text"] == "Foi quando decidi hackear você mesmo."
+    assert _load(reviewed)[1]["text"] == "Foi quando decidi hackear você mesmo."
     assert _load(source)[1]["text"] == "Foi quando decidi raquear você."
 
 
-def test_apply_approved_suggestion_accepts_matching_new_text(tmp_path: Path):
+def test_edit_suggestion_applies_delete_and_guardrails(tmp_path: Path):
     source, suggestions, reviewed = _paths(tmp_path)
     _write_sample_transcript(source)
     tools, _context = build_transcript_tools(source, suggestions, reviewed)
 
-    tools["propose_edit"](1, "Foi quando decidi hackear você.", "loanword")
-    tools["apply_change"](
-        segment_id=1,
-        reason="user approved S1",
-        source="agent_suggestion:S1",
-        new_text="Foi quando decidi hackear você.",
-    )
+    tools["write_suggestion"](2, None, "Isolated laughter")
+    tools["edit_suggestion"]("S1", status="applied")
+    assert len(_load(reviewed)) == 3
+    assert _load(reviewed)[1]["start"] == 2.4
+    assert _load(reviewed)[2]["start"] == 8.0
+
+    with pytest.raises(ValueError, match="unknown suggestion_id"):
+        tools["edit_suggestion"]("S999", status="applied")
+    with pytest.raises(ValueError, match="status must be"):
+        tools["edit_suggestion"]("S1", status="maybe")
+    with pytest.raises(ValueError, match="cannot delete the last remaining"):
+        source_one = tmp_path / "one.json"
+        source_one.write_text(
+            json.dumps([{"start": 0.0, "end": 1.0, "text": "única fala"}]),
+            encoding="utf-8",
+        )
+        single_tools, _ = build_transcript_tools(source_one)
+        single_tools["write_suggestion"](0, None, "drop")
+        single_tools["edit_suggestion"]("S1", status="applied")
+
+
+def test_delete_suggestion_removes_record_in_any_status(tmp_path: Path):
+    source, suggestions, reviewed = _paths(tmp_path)
+    _write_sample_transcript(source)
+    tools, _context = build_transcript_tools(source, suggestions, reviewed)
+
+    tools["write_suggestion"](1, "Foi quando decidi hackear você.", "loanword")
+    tools["edit_suggestion"]("S1", status="applied")
+    msg = tools["delete_suggestion"]("S1")
+    assert "Removed suggestion S1" in msg
+    assert _load(suggestions) == []
     assert _load(reviewed)[1]["text"] == "Foi quando decidi hackear você."
 
 
-def test_apply_change_rejects_new_text_diverging_from_suggestion(tmp_path: Path):
+def test_direct_write_and_delete_segment_work_on_approved_artifacts(tmp_path: Path):
     source, suggestions, reviewed = _paths(tmp_path)
     _write_sample_transcript(source)
     tools, _context = build_transcript_tools(source, suggestions, reviewed)
 
-    tools["propose_edit"](1, "Foi quando decidi hackear você.", "loanword")
-    with pytest.raises(ValueError, match="must match"):
-        tools["apply_change"](
-            segment_id=1,
-            reason="user approved S1",
-            source="agent_suggestion:S1",
-            new_text="texto diferente inventado",
-        )
-    assert _load(suggestions)[0]["status"] == "pending"
-    assert _load(reviewed)[1]["text"] == "Foi quando decidi raquear você."
+    # Apply through a suggestion, then edit the already approved segment directly.
+    tools["write_suggestion"](1, "Foi quando decidi hackear você.", "loanword")
+    tools["edit_suggestion"]("S1", status="applied")
+    edited = tools["edit_segment"](1, "Texto revisado novamente.", "user requested fix")
+    assert "Applied S2" in edited
+    assert _load(reviewed)[1]["text"] == "Texto revisado novamente."
 
-
-def test_apply_change_with_user_request_registers_and_applies_user_suggestion(tmp_path: Path):
-    source, suggestions, reviewed = _paths(tmp_path)
-    _write_sample_transcript(source)
-    tools, _context = build_transcript_tools(source, suggestions, reviewed)
-
-    msg = tools["apply_change"](
-        segment_id=0,
-        reason="user asked to collapse the loop repetition",
-        source="user_request",
-        new_text="olá tudo bem?",
-    )
-    assert "Applied S1" in msg
-
-    saved_suggestions = _load(suggestions)
-    assert len(saved_suggestions) == 1
-    assert saved_suggestions[0]["origin"] == "user"
-    assert saved_suggestions[0]["status"] == "applied"
-    assert _load(reviewed)[0]["text"] == "olá tudo bem?"
-
-
-def test_user_request_deletion_omits_new_text(tmp_path: Path):
-    source, suggestions, reviewed = _paths(tmp_path)
-    _write_sample_transcript(source)
-    tools, _context = build_transcript_tools(source, suggestions, reviewed)
-
-    tools["apply_change"](
-        segment_id=2,
-        reason="user asked to remove the laughter",
-        source="user_request",
-    )
+    deleted = tools["delete_segment"](2, "user asked to remove the laughter")
+    assert "Applied S3" in deleted
     assert len(_load(reviewed)) == 3
-    assert _load(suggestions)[0]["type"] == "delete"
+    assert [seg["start"] for seg in _load(reviewed)] == [0.0, 2.4, 8.0]
+    saved = _load(suggestions)
+    assert saved[-1]["origin"] == "user"
+    assert saved[-1]["status"] == "applied"
 
-
-def test_apply_deletion_keeps_remaining_segment_ids_stable(tmp_path: Path):
-    source, suggestions, reviewed = _paths(tmp_path)
-    _write_sample_transcript(source)
-    tools, _context = build_transcript_tools(source, suggestions, reviewed)
-
-    tools["propose_deletion"](2, "Isolated laughter, weak caption")
-    tools["apply_change"](
-        segment_id=2,
-        reason="user approved S1",
-        source="agent_suggestion:S1",
-    )
-
-    # segment_id=3 keeps its original ID even though segment 2 was removed
-    msg = tools["apply_change"](
-        segment_id=3,
-        reason="user asked for a new edit",
-        source="user_request",
-        new_text="Texto final corrigido.",
-    )
-    assert "Applied S2" in msg
-
-    saved_reviewed = _load(reviewed)
-    assert len(saved_reviewed) == 3
-    assert saved_reviewed[0]["start"] == 0.0
-    assert saved_reviewed[1]["start"] == 2.4
-    assert saved_reviewed[2] == {
+    # segment_id=3 keeps its stable ID after segment 2 is deleted.
+    msg = tools["write_segment"](3, "Texto final corrigido.", "user request")
+    assert "Applied S4" in msg
+    assert _load(reviewed)[2] == {
         "start": 8.0,
         "end": 10.0,
         "text": "Texto final corrigido.",
     }
 
+    # A deleted segment can be restored through the same stable id.
+    restored = tools["write_segment"](2, "Ha ha ha!", "user restored it")
+    assert "Applied S5" in restored
+    assert len(_load(reviewed)) == 4
+    assert _load(reviewed)[2]["start"] == 5.1
+    assert _load(source)[2]["text"] == "Ha ha ha!"
 
-def test_apply_change_enforces_source_and_content_guardrails(tmp_path: Path):
+
+def test_direct_write_and_delete_guardrails(tmp_path: Path):
     source, suggestions, reviewed = _paths(tmp_path)
     _write_sample_transcript(source)
     tools, _context = build_transcript_tools(source, suggestions, reviewed)
 
-    with pytest.raises(ValueError, match="source must be"):
-        tools["apply_change"](
-            segment_id=0, reason="reason", source="agent_whim", new_text="novo texto"
+    with pytest.raises(ValueError, match="invalid segment_id"):
+        tools["write_segment"](99, "texto", "reason")
+    with pytest.raises(ValueError, match="text must not be empty"):
+        tools["write_segment"](0, "   ", "reason")
+    with pytest.raises(ValueError, match="identical"):
+        tools["write_segment"](
+            0, "olá tudo bem? olá tudo bem? olá tudo bem?", "no-op"
         )
-    with pytest.raises(ValueError, match="new_text=None"):
-        tools["apply_change"](
-            segment_id=0, reason="reason", source="user_request", new_text="   "
-        )
-    with pytest.raises(ValueError, match="unknown suggestion_id"):
-        tools["apply_change"](segment_id=0, reason="reason", source="agent_suggestion:S999")
+    with pytest.raises(ValueError, match="reason must not be empty"):
+        tools["write_segment"](0, "novo", " ")
+    with pytest.raises(ValueError, match="was already deleted"):
+        tools["delete_segment"](2, "first")
+        tools["delete_segment"](2, "second")
 
-    tools["propose_edit"](0, "olá tudo bem?", "loop repetition")
-    with pytest.raises(ValueError, match="targets another segment"):
-        tools["apply_change"](segment_id=1, reason="reason", source="agent_suggestion:S1")
-
-    tools["apply_change"](segment_id=0, reason="approved", source="agent_suggestion:S1")
-    with pytest.raises(ValueError, match="not pending"):
-        tools["apply_change"](segment_id=0, reason="again", source="agent_suggestion:S1")
-
-
-def test_cannot_delete_the_last_remaining_segment(tmp_path: Path):
-    source = tmp_path / "raw.json"
-    source.write_text(
-        json.dumps([{"start": 0.0, "end": 1.0, "text": "única fala"}], ensure_ascii=False),
+    source_one = tmp_path / "one.json"
+    source_one.write_text(
+        json.dumps([{"start": 0.0, "end": 1.0, "text": "única fala"}]),
         encoding="utf-8",
     )
-    tools, _context = build_transcript_tools(source)
+    single_tools, _ = build_transcript_tools(source_one)
     with pytest.raises(ValueError, match="last remaining"):
-        tools["apply_change"](segment_id=0, reason="reason", source="user_request")
+        single_tools["delete_segment"](0, "reason")
 
 
-def test_format_numbered_transcript_keeps_stable_ids_with_gaps():
-    active = {
-        0: {"start": 0.0, "end": 1.0, "text": "primeira"},
-        2: {"start": 3.0, "end": 4.0, "text": "terceira"},
-    }
-    formatted = format_numbered_transcript(active)
-    assert "[segment_id=0] (0.00s - 1.00s): primeira" in formatted
-    assert "[segment_id=2] (3.00s - 4.00s): terceira" in formatted
-    assert "[segment_id=1]" not in formatted
-
-
-def test_stateless_rebuild_rehydrates_suggestions_and_applies_without_duplicates(
-    tmp_path: Path,
-):
+def test_stateless_rebuild_rehydrates_without_duplicates(tmp_path: Path):
     source, suggestions, reviewed = _paths(tmp_path)
     _write_sample_transcript(source)
 
-    first_turn_tools, _ctx1 = build_transcript_tools(source, suggestions, reviewed)
-    first_turn_tools["propose_edit"](1, "Foi quando decidi hackear você.", "loanword")
-    first_turn_tools["propose_deletion"](2, "Isolated laughter")
+    first_tools, _ctx1 = build_transcript_tools(source, suggestions, reviewed)
+    first_tools["write_suggestion"](1, "Foi quando decidi hackear você.", "loanword")
+    first_tools["write_suggestion"](2, None, "Isolated laughter")
 
-    # Rebuild from scratch, as the chat does on every message.
-    second_turn_tools, ctx2 = build_transcript_tools(source, suggestions, reviewed)
+    second_tools, ctx2 = build_transcript_tools(source, suggestions, reviewed)
     assert "S1 | segment_id=1" in ctx2
     assert "S2 | segment_id=2" in ctx2
     assert "Pending suggestions awaiting the user's decision: 2" in ctx2
     assert _load(suggestions)[0]["status"] == "pending"
 
-    second_turn_tools["apply_change"](
-        segment_id=1, reason="user approved S1", source="agent_suggestion:S1"
-    )
-    second_turn_tools["apply_change"](
-        segment_id=2, reason="user approved S2", source="agent_suggestion:S2"
-    )
-
+    second_tools["edit_suggestion"]("S1", status="applied")
+    second_tools["edit_suggestion"]("S2", status="applied")
     final = _load(suggestions)
     assert len(final) == 2, "rebuild must not duplicate existing suggestions"
     assert [s["status"] for s in final] == ["applied", "applied"]
@@ -361,22 +282,12 @@ def test_stateless_rebuild_after_deletion_keeps_stable_ids(tmp_path: Path):
     _write_sample_transcript(source)
 
     t1, _ctx1 = build_transcript_tools(source, suggestions, reviewed)
-    t1["propose_deletion"](2, "Isolated laughter")
-    t1["apply_change"](
-        segment_id=2, reason="approved", source="agent_suggestion:S1"
-    )
-
+    t1["delete_segment"](2, "Isolated laughter")
     t2, ctx2 = build_transcript_tools(source, suggestions, reviewed)
     assert "Active segment_ids: 0, 1, 3" in ctx2
     assert "[segment_id=2]" not in ctx2
 
-    # segment_id=3 is still 3 after rehydration from reviewed.json timestamps
-    t2["apply_change"](
-        segment_id=3,
-        reason="user request",
-        source="user_request",
-        new_text="Texto final.",
-    )
+    t2["write_segment"](3, "Texto final.", "user request")
     saved = _load(reviewed)
     assert len(saved) == 3
     assert saved[2] == {"start": 8.0, "end": 10.0, "text": "Texto final."}
@@ -393,6 +304,17 @@ def test_rehydrate_rejects_reviewed_segment_without_original_match(tmp_path: Pat
 
     with pytest.raises(ValueError, match="no matching original segment"):
         build_transcript_tools(source, suggestions, reviewed)
+
+
+def test_format_numbered_transcript_keeps_stable_ids_with_gaps():
+    active = {
+        0: {"start": 0.0, "end": 1.0, "text": "primeira"},
+        2: {"start": 3.0, "end": 4.0, "text": "terceira"},
+    }
+    formatted = format_numbered_transcript(active)
+    assert "[segment_id=0] (0.00s - 1.00s): primeira" in formatted
+    assert "[segment_id=2] (3.00s - 4.00s): terceira" in formatted
+    assert "[segment_id=1]" not in formatted
 
 
 def test_build_transcript_review_agent_wires_prompts_context_and_tools(
@@ -429,10 +351,12 @@ def test_build_transcript_review_agent_wires_prompts_context_and_tools(
     assert agent.tools is not None
     tool_names = [getattr(t, "__name__", getattr(t, "name", "")) for t in agent.tools]
     assert tool_names == [
-        "propose_edit",
-        "propose_deletion",
-        "apply_change",
-        "reject_suggestion",
+        "write_suggestion",
+        "edit_suggestion",
+        "delete_suggestion",
+        "edit_segment",
+        "write_segment",
+        "delete_segment",
     ]
     assert suggestions.is_file()
     assert reviewed.is_file()

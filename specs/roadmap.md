@@ -24,11 +24,11 @@
 ## Fase 3 — Artefatos flexíveis e coordenação autônoma
 **Objetivo:** permitir que os agentes escrevam, editem e apaguem artefatos em qualquer status e que o Team coordene as etapas de forma autônoma quando solicitado.
 
-- [ ] substituir o contrato rígido propose/decide/finalize por tools flexíveis de escrita, edição e exclusão por etapa, válidas em qualquer status (inclusive aprovados)
-- [ ] invalidar automaticamente os artefatos downstream: mudanças em cortes invalidam painéis afetados; mudanças em painéis deixam previews outdated e removem imagens finais antigas
-- [ ] mudar o Team de Router para Coordinator mantendo o fluxo padrão com aprovação do usuário
-- [ ] implementar o modo "faça tudo sozinho" sob pedido explícito, limitado às etapas do chat; Clear e troca de vídeo continuam exigindo confirmação
-- [ ] cobrir escrita flexível, invalidação downstream e coordenação com testes
+- [x] substituir o contrato rígido propose/decide/finalize por tools flexíveis de escrita, edição e exclusão por etapa, válidas em qualquer status (inclusive aprovados)
+- [x] invalidar automaticamente os artefatos downstream: mudanças em cortes invalidam painéis afetados; mudanças em painéis deixam previews outdated e removem imagens finais antigas
+- [x] mudar o Team de Router para Coordinator mantendo o fluxo padrão com aprovação do usuário
+- [x] implementar o modo "faça tudo sozinho" sob pedido explícito, limitado às etapas do chat; Clear e troca de vídeo continuam exigindo confirmação
+- [x] cobrir escrita flexível, invalidação downstream e coordenação com testes
 
 **Definição de concluída:** um agente consegue editar ou apagar artefatos já aprovados com o downstream invalidado corretamente, e o coordenador conduz o chat sozinho quando solicitado sem alterar o fluxo padrão.
 
@@ -42,3 +42,13 @@
 - [ ] validar com testes usando sub-agentes fake e documentar a configuração em clientes MCP
 
 **Definição de concluída:** um cliente MCP externo inicia o `kairo-mcp`, executa o pipeline completo (transcrição → revisão → cortes → painéis → previews/render) chamando as tools, e a web app continua funcionando normalmente.
+
+## Fase 5 — Estado consistente entre etapas e tools resilientes
+**Objetivo:** garantir que cada etapa delegada enxergue os artefatos persistidos atualizados e que chamadas inválidas previsíveis retornem erros claros sem poluir os logs.
+
+- [ ] recarregar estado e contexto dos especialistas antes de cada delegação em turnos multi-etapa, sem snapshots antigos entre Find e Panels
+- [ ] transformar validações previsíveis das tools (sugestão idêntica, segmento já apagado, corte duplicado, argumento ausente, painel fora do corte) em respostas claras ou no-ops seguros, sem traceback
+- [ ] evitar retries/cortes extras quando o downstream reportar estado desatualizado e limitar iterações em turnos autônomos
+- [ ] cobrir com testes fake o fluxo autônomo completo revisão → cortes → painéis e a regressão do fluxo padrão etapa por etapa
+
+**Definição de concluída:** um pedido autônomo executa revisão, cortes e painéis no mesmo turno com estado fresco, sem erros de snapshot antigo nem tracebacks de validação previsível, e o fluxo padrão continua exigindo aprovação do usuário.

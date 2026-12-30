@@ -27,6 +27,27 @@ def test_build_model_groq_requires_key(monkeypatch):
         build_model("groq")
 
 
+def test_build_model_google_requires_key(monkeypatch):
+    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    monkeypatch.setattr(pmod, "load_settings", lambda: Settings(google_api_key=None))
+    with pytest.raises(ValueError, match="GOOGLE_API_KEY"):
+        build_model("google")
+
+
+def test_build_model_google_uses_model_and_budget():
+    model = build_model(
+        "google",
+        settings=Settings(
+            google_api_key="test-key",
+            google_model="gemini-test-model",
+        ),
+    )
+    assert model.id == "gemini-test-model"
+    assert model.api_key == "test-key"
+    assert model.max_output_tokens == DEFAULT_MAX_TOKENS
+    assert model.temperature == 0.2
+
+
 def test_build_model_openrouter_uses_large_budget_and_low_reasoning():
     model = build_model(
         "openrouter",

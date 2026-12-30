@@ -1,4 +1,4 @@
-export type LlmProvider = "ollama" | "openrouter" | "groq";
+export type LlmProvider = "ollama" | "openrouter" | "groq" | "google";
 export type TranscribeProvider = "local" | "groq";
 
 export interface SettingsValues {
@@ -13,6 +13,7 @@ export interface SettingsValues {
   ollama_model: string;
   openrouter_model: string;
   groq_model: string;
+  google_model: string;
   ollama_host: string | null;
 }
 
@@ -29,12 +30,14 @@ export interface SettingsResponse {
 export interface SettingsUpdate extends SettingsValues {
   openrouter_api_key?: string;
   groq_api_key?: string;
+  google_api_key?: string;
   clear_keys?: string[];
 }
 
 export type ConnectionDraft = Partial<SettingsValues> & {
   openrouter_api_key?: string;
   groq_api_key?: string;
+  google_api_key?: string;
 };
 
 export interface ConnectionCheck {

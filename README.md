@@ -37,7 +37,7 @@ after confirmation and resets everything derived from the previous one.
 - [FFmpeg](https://ffmpeg.org/) available as `ffmpeg` (audio extraction for
   transcription)
 - Optional: [Ollama](https://ollama.com/) if you want a local LLM instead of
-  OpenRouter or Groq
+  OpenRouter, Groq, or Google AI Studio
 - Internet on the first run: Whisper downloads its model when you transcribe,
   and the YuNet face model is downloaded when previews are first generated
 
@@ -67,7 +67,7 @@ Open **Settings**. Everything there is saved to `data/settings.json`:
 
 | Area | Options |
 |---|---|
-| LLM | OpenRouter, Groq, or Ollama; the model per provider |
+| LLM | OpenRouter, Groq, Google AI Studio, or Ollama; the model per provider |
 | Transcription | Local Whisper (CPU) or Groq; model and language |
 | Render | Candidate frames per panel (1–10), preview size (64–1080 px), maximum video length (1–600 s) |
 
@@ -79,7 +79,10 @@ draft values before saving.
 - Keys typed in Settings are written to `data/settings.json`, which is
   gitignored. They are stored as plain text on your machine.
 - Keys can also come from `.env` (see `.env.example`). Copy it to `.env` and
-  fill in `OPENROUTER_API_KEY` or `GROQ_API_KEY`.
+  fill in `OPENROUTER_API_KEY`, `GROQ_API_KEY`, or `GOOGLE_API_KEY`.
+- Google AI Studio uses Gemini through the Google AI Studio API key. Free-tier
+  quotas vary by model and are shown in AI Studio; the default
+  `gemini-3.5-flash-lite` model is suitable for low-volume testing.
 - Precedence: `data/settings.json` > environment/`.env` > defaults. A key from
   `.env` is reported as such and is never copied into the settings file.
 - The API never returns a key: Settings only shows whether a key is configured
@@ -101,9 +104,11 @@ draft values before saving.
 | `KAIRO_OLLAMA_MODEL` | `gpt-oss:120b-cloud` |
 | `KAIRO_OPENROUTER_MODEL` | `baidu/ernie-5.5-flash-preview:free` |
 | `KAIRO_GROQ_MODEL` | `openai/gpt-oss-120b` |
+| `KAIRO_GOOGLE_MODEL` | `gemini-3.5-flash-lite` |
 | `OLLAMA_HOST` | Ollama default |
 | `OPENROUTER_API_KEY` | unset |
 | `GROQ_API_KEY` | unset |
+| `GOOGLE_API_KEY` | unset |
 
 ## The flow
 
@@ -217,7 +222,8 @@ download and no provider call. Front-end tests stub `fetch` and use jsdom.
 - Transcription and preview generation are blocking requests: the UI shows the
   step and elapsed time, but there is no percentage and no cancel button.
 - The agent quality depends on the configured model; provider outages appear as
-  errors with a link back to Settings.
+  errors with a link back to Settings. Google AI Studio free tier has low daily
+  request limits; prefer Flash-Lite for repeated tests.
 - The first local transcription loads/downloads a Whisper model and runs on CPU,
   which can take a while for `medium`.
 - If the YuNet model cannot be downloaded, face detection degrades to fixed

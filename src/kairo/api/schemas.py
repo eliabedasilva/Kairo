@@ -163,9 +163,11 @@ class SettingsUpdate(BaseModel):
     ollama_model: Any
     openrouter_model: Any
     groq_model: Any
+    google_model: Any
     ollama_host: Any = None
     openrouter_api_key: Any = None
     groq_api_key: Any = None
+    google_api_key: Any = None
     clear_keys: list[str] = Field(default_factory=list)
 
 
@@ -185,9 +187,11 @@ class ConnectionTestRequest(BaseModel):
     ollama_model: Any = None
     openrouter_model: Any = None
     groq_model: Any = None
+    google_model: Any = None
     ollama_host: Any = None
     openrouter_api_key: Any = None
     groq_api_key: Any = None
+    google_api_key: Any = None
 
 
 class ConnectionCheck(BaseModel):

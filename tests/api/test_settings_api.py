@@ -4,7 +4,7 @@ import pytest
 
 from kairo.config.checks import CheckResult
 
-SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "GROQ_API_KEY")
+SECRET_ENV_VARS = ("OPENROUTER_API_KEY", "GROQ_API_KEY", "GOOGLE_API_KEY")
 
 
 def payload(**overrides):
@@ -20,6 +20,7 @@ def payload(**overrides):
         "ollama_model": "gpt-oss:120b-cloud",
         "openrouter_model": "baidu/ernie-5.5-flash-preview:free",
         "groq_model": "openai/gpt-oss-120b",
+        "google_model": "gemini-3.5-flash-lite",
     }
     base.update(overrides)
     return base
@@ -45,6 +46,7 @@ def test_get_settings_masks_env_key(api, monkeypatch):
         "source": "env",
     }
     assert body["keys"]["groq_api_key"] == {"configured": False, "source": None}
+    assert body["keys"]["google_api_key"] == {"configured": False, "source": None}
     assert not api.settings_path.exists()
 
 
@@ -64,6 +66,35 @@ def test_put_settings_persists_full_payload_and_masks_key(api):
     assert stored["render_candidate_count"] == 3
     assert stored["llm_provider"] == "ollama"
     assert stored["openrouter_api_key"] == "saved-secret"
+
+
+def test_put_settings_saves_google_provider_and_masks_key(api):
+    body = payload(
+        llm_provider="google",
+        google_model="gemini-3.5-flash-lite",
+    )
+    body["google_api_key"] = "google-saved-secret"
+
+    response = api.client.put("/api/settings", json=body)
+
+    assert response.status_code == 200
+    assert "google-saved-secret" not in response.text
+    assert response.json()["keys"]["google_api_key"] == {
+        "configured": True,
+        "source": "settings",
+    }
+    assert response.json()["settings"]["llm_provider"] == "google"
+    assert response.json()["settings"]["google_model"] == "gemini-3.5-flash-lite"
+    stored = json.loads(api.settings_path.read_text(encoding="utf-8"))
+    assert stored["google_api_key"] == "google-saved-secret"
+
+    cleared = payload(clear_keys=["google_api_key"])
+    response = api.client.put("/api/settings", json=cleared)
+    assert response.status_code == 200
+    assert response.json()["keys"]["google_api_key"]["configured"] is False
+    assert "google_api_key" not in json.loads(
+        api.settings_path.read_text(encoding="utf-8")
+    )
 
 
 def test_put_settings_empty_key_keeps_stored_and_clear_removes(api):
@@ -91,6 +122,7 @@ def test_put_settings_empty_key_keeps_stored_and_clear_removes(api):
     "override",
     [
         {"llm_provider": "openai"},
+        {"google_model": ""},
         {"transcribe_provider": "whisper"},
         {"render_candidate_count": 11},
         {"render_preview_size": 0},
@@ -154,6 +186,33 @@ def test_connection_test_uses_draft_values_without_saving(api):
         "transcription": {"ok": False, "message": "groq key missing"},
     }
     assert "draft-secret" not in response.text
+    assert not api.settings_path.exists()
+
+
+def test_connection_test_uses_google_draft_values_without_saving(api):
+    seen = {}
+
+    def fake_check(settings):
+        seen["settings"] = settings
+        return {
+            "llm": CheckResult(True, "google ok"),
+            "transcription": CheckResult(True, "local ok"),
+        }
+
+    api.app.state.connection_check = fake_check
+    body = payload(
+        llm_provider="google",
+        google_model="gemini-draft",
+    )
+    body["google_api_key"] = "google-draft-secret"
+
+    response = api.client.post("/api/settings/test", json=body)
+
+    assert response.status_code == 200
+    assert seen["settings"].llm_provider == "google"
+    assert seen["settings"].google_model == "gemini-draft"
+    assert seen["settings"].google_api_key == "google-draft-secret"
+    assert "google-draft-secret" not in response.text
     assert not api.settings_path.exists()
 
 

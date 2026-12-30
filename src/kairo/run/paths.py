@@ -112,6 +112,10 @@ class RunPaths:
         """Final PNG path for a cut id, rejecting path traversal."""
         return self.outputs_dir / f"{_clean_cut_id(cut_id)}.png"
 
+    def preview_cut_dir(self, cut_id: str) -> Path:
+        """Preview image directory for a cut id, rejecting path traversal."""
+        return self.preview_dir / _clean_cut_id(cut_id)
+
     def preview_image(
         self, cut_id: str, panel_index: int, candidate_index: int
     ) -> Path:
