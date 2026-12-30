@@ -18,6 +18,7 @@ from uuid import uuid4
 from agno.agent import Agent
 from agno.db.base import BaseDb
 from agno.db.in_memory import InMemoryDb
+from agno.exceptions import ModelProviderError, ModelRateLimitError
 from agno.team import Team, TeamMode
 
 from kairo.agents.agent_find import build_find_agent
@@ -40,6 +41,7 @@ from kairo.transcript.segments import load_transcript_file, rehydrate_segments
 
 __all__ = [
     "AUTONOMOUS_MODE_DIRECTIVE",
+    "AUTONOMOUS_TOOL_CALL_LIMIT",
     "OPENING_ASSISTANT_MESSAGE_HEADER",
     "build_kairo_team",
     "detect_autonomous_request",
@@ -47,6 +49,8 @@ __all__ = [
     "load_team_state",
     "run_team_turn",
 ]
+
+AUTONOMOUS_TOOL_CALL_LIMIT = 4
 
 OPENING_ASSISTANT_MESSAGE_HEADER = (
     "OPENING ASSISTANT MESSAGE SHOWN IN THE CHAT (authoritative conversation "
@@ -60,7 +64,10 @@ AUTONOMOUS_MODE_DIRECTIVE = (
     "needed, propose and confirm the best cuts, propose and confirm the panels, and finish "
     "with the Previews tab next step. This authorization ends with this turn and does NOT "
     "cover Clear or video upload/replacement, which always require explicit user "
-    "confirmation in the interface."
+    "confirmation in the interface. Treat each specialist's persisted result as authoritative: "
+    "run each remaining stage once in order, never create extra cuts, candidates, or panels "
+    "to fix state that was already saved, and stop with a clear message if the provider fails "
+    "(for example 429 rate limit)."
 )
 
 _AUTONOMOUS_PATTERNS = [
@@ -466,7 +473,14 @@ def run_team_turn(
     model_id: str | None = None,
     initial_message: str | None = None,
 ) -> dict:
-    """Execute one chat turn (reusing `team` when provided) and return reply + state."""
+    """Execute one chat turn (reusing `team` when provided) and return reply + state.
+
+    In AUTONOMOUS MODE the coordinator gets a bounded tool-call budget for the
+    turn (restored afterwards) so it performs each stage once instead of
+    retrying in a loop. Provider failures (for example HTTP 429) are surfaced as
+    a clear RuntimeError after the current state is preserved; completed stages
+    are never repeated automatically.
+    """
     cleaned_message = str(message or "").strip()
     if not cleaned_message:
         raise ValueError("message must not be empty")
@@ -492,7 +506,10 @@ def run_team_turn(
     resolved_initial = getattr(active_team, "_kairo_initial_message", None)
     autonomous = detect_autonomous_request(cleaned_message)
     previous_autonomous = bool(getattr(active_team, "_kairo_autonomous_mode", False))
+    previous_tool_call_limit = getattr(active_team, "tool_call_limit", None)
     active_team._kairo_autonomous_mode = autonomous
+    if autonomous:
+        active_team.tool_call_limit = AUTONOMOUS_TOOL_CALL_LIMIT
     state_before = load_team_state(
         transcript_path,
         suggestions_path=suggestions_path,
@@ -509,8 +526,20 @@ def run_team_turn(
     )
     try:
         response = active_team.run(cleaned_message)
+    except ModelRateLimitError as exc:
+        raise RuntimeError(
+            "The model provider rate limit was reached (429). Wait and try again; "
+            "completed stages were saved and will not be repeated."
+        ) from exc
+    except ModelProviderError as exc:
+        raise RuntimeError(
+            f"The model provider failed ({getattr(exc, 'status_code', 'unknown')}): "
+            f"{getattr(exc, 'message', str(exc))}. Completed stages were saved and "
+            "will not be repeated."
+        ) from exc
     finally:
         active_team._kairo_autonomous_mode = previous_autonomous
+        active_team.tool_call_limit = previous_tool_call_limit
     reply = str(getattr(response, "content", "") or "").strip()
     state = load_team_state(
         transcript_path,

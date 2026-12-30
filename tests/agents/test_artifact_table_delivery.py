@@ -288,6 +288,27 @@ def test_prompts_include_table_discipline_and_next_steps():
     )
 
 
+def test_prompts_cover_noop_guidance_and_autonomous_fresh_state_limits():
+    transcript = " ".join(TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS).lower()
+    find = " ".join(FIND_AGENT_INSTRUCTIONS).lower()
+    panels = " ".join(PANELS_AGENT_INSTRUCTIONS).lower()
+    team = " ".join(KAIRO_TEAM_INSTRUCTIONS).lower()
+
+    assert "no change needed" in transcript
+    assert "do not retry the same call" in transcript
+    assert "already exists" in find
+    assert "never create a replacement candidate" in find
+    assert "do not call `delete_cut` again" in find
+    assert "outside the cut" in panels
+    assert "do not retry the same call" in panels
+    assert "fresh state & one-pass execution" in team
+    assert "never create extra cuts" in team
+    assert "avoid retry loops" in team
+    assert "429" in team
+    assert "instead of retrying the same call" in team
+    assert "review → cuts → panels" in team
+
+
 def test_prompts_enforce_canonical_headers_review_rubric_and_implicit_finalization():
     transcript = " ".join(TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS)
     find = " ".join(FIND_AGENT_INSTRUCTIONS)

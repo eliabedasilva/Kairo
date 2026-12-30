@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from agno.db.in_memory import InMemoryDb
+from agno.exceptions import ModelRateLimitError
 from agno.models.ollama import Ollama
 from agno.team import TeamMode
 
@@ -13,6 +14,7 @@ import kairo.agents.agent_team as tmod
 import kairo.agents.agent_transcript as rmod
 from kairo.agents.agent_team import (
     AUTONOMOUS_MODE_DIRECTIVE,
+    AUTONOMOUS_TOOL_CALL_LIMIT,
     OPENING_ASSISTANT_MESSAGE_HEADER,
     build_kairo_team,
     detect_autonomous_request,
@@ -405,6 +407,130 @@ def test_run_team_turn_enables_autonomous_directive_for_one_turn_only(
     assert seen[1][1] is False
     assert "AUTONOMOUS MODE" not in seen[1][2]
     assert "AUTONOMOUS MODE" not in (team.additional_context or "")
+    assert getattr(team, "_kairo_autonomous_mode", False) is False
+
+
+def test_autonomous_turn_refreshes_members_between_stages_in_the_same_run(
+    tmp_path: Path, monkeypatch
+):
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source, count=8)
+
+    def _fake_autonomous_run(self, message: str):
+        # Agno resolves the members callable once at the start of the run; all
+        # delegations in this turn reuse those same Agent instances.
+        resolved = self.members(team=self) if callable(self.members) else self.members
+        by_name = {m.name: m for m in resolved}
+        assert self.tool_call_limit == AUTONOMOUS_TOOL_CALL_LIMIT
+        assert getattr(self, "_kairo_autonomous_mode", False) is True
+
+        review = by_name[TRANSCRIPT_REVIEW_AGENT_NAME]
+        find = by_name[FIND_AGENT_NAME]
+        panels = by_name[PANELS_AGENT_NAME]
+        assert "No finalized cuts exist in cuts.json yet." in (
+            panels.additional_context or ""
+        )
+
+        def _run_pre_hooks(member):
+            for hook in member.pre_hooks or []:
+                hook(agent=member)
+
+        _run_pre_hooks(review)
+        review_tools = {t.__name__: t for t in review.tools}
+        review_tools["write_suggestion"](0, "edited line zero", "phonetic fix")
+        review_tools["edit_suggestion"]("S1", status="applied")
+
+        _run_pre_hooks(find)
+        assert "edited line zero" in (find.additional_context or "")
+        find_tools = {t.__name__: t for t in find.tools}
+        find_tools["write_cut"](
+            0,
+            7,
+            "Autonomous cut",
+            "edited line zero",
+            "complete arc",
+            "confirmed",
+            "autonomous mode",
+            [0, 7],
+        )
+
+        _run_pre_hooks(panels)
+        assert "Cut C1 [segments 0-7]" in (panels.additional_context or "")
+        assert "edited line zero" in (panels.additional_context or "")
+        panel_tools = {t.__name__: t for t in panels.tools}
+        panel_out = panel_tools["write_panels"](
+            "C1",
+            [[0, 0], [1, 1], [2, 2], [3, 3], [4, 5], [6, 7]],
+            "confirmed",
+            "autonomous mode",
+            "six beats",
+        )
+        assert "Saved 6 panels for C1" in panel_out
+
+        return _FakeTeamRunOutput(
+            content="all stages finished",
+            member_responses=[
+                _FakeMemberRun(agent_name=review.name, content="review done"),
+                _FakeMemberRun(agent_name=find.name, content="cuts done"),
+                _FakeMemberRun(agent_name=panels.name, content=panel_out),
+            ],
+        )
+
+    monkeypatch.setattr(tmod.Team, "run", _fake_autonomous_run)
+    team = build_kairo_team(source)
+    result = run_team_turn("faça tudo sozinho", source, team=team)
+
+    assert result["reply"] == "all stages finished"
+    assert result["member"] is None
+    assert result["state"]["transcript"]["segments"][0]["text"] == "edited line zero"
+    assert result["state"]["review"]["counts"]["applied"] == 1
+    assert result["state"]["find"]["counts"]["finalized"] == 1
+    assert result["state"]["find"]["cuts"][0]["text"].startswith("edited line zero")
+    assert result["state"]["panels"]["counts"]["finalized"] == 1
+    assert team.tool_call_limit is None
+    assert getattr(team, "_kairo_autonomous_mode", False) is False
+
+
+def test_run_team_turn_propagates_rate_limit_preserving_completed_state(
+    tmp_path: Path, monkeypatch
+):
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source, count=8)
+    calls: list[str] = []
+
+    def _rate_limited_run(self, message: str):
+        resolved = self.members(team=self) if callable(self.members) else self.members
+        by_name = {m.name: m for m in resolved}
+        find = by_name[FIND_AGENT_NAME]
+        find_tools = {t.__name__: t for t in find.tools}
+        find_tools["write_cut"](
+            0,
+            7,
+            "Completed before failure",
+            "short line number 0 here",
+            "complete arc",
+            "confirmed",
+            "user approved",
+            [0, 7],
+        )
+        calls.append("find")
+        raise ModelRateLimitError("429 Too Many Requests")
+
+    monkeypatch.setattr(tmod.Team, "run", _rate_limited_run)
+    team = build_kairo_team(source)
+
+    with pytest.raises(RuntimeError, match="rate limit") as exc_info:
+        run_team_turn("faça tudo sozinho", source, team=team)
+
+    message = str(exc_info.value)
+    assert "429" in message
+    assert "completed stages" in message.lower()
+    assert calls == ["find"]
+    state = load_team_state(source)
+    assert state["find"]["counts"]["finalized"] == 1
+    assert team.tool_call_limit is None
     assert getattr(team, "_kairo_autonomous_mode", False) is False
 
 

@@ -197,6 +197,46 @@ def _persist_panels(state: _PanelsState) -> None:
     state.finalized = bool(payload)
 
 
+def _read_panels_state(
+    transcript_path: Path,
+    cuts_path: str | Path | None,
+    candidates_path: str | Path | None,
+    panels_path: str | Path | None,
+    downstream_paths: DownstreamPaths | None,
+) -> tuple[_PanelsState, bool]:
+    """Load the panel state from persisted artifacts (fresh read)."""
+    source_path = Path(transcript_path)
+    original = load_transcript_file(source_path)
+    resolved = resolve_transcript_path(source_path)
+    reviewed = original if resolved == source_path else load_transcript_file(resolved)
+    segments = rehydrate_segments(original, reviewed)
+    cuts_resolved, cand_resolved, panels_resolved = _panels_artifact_paths(
+        source_path, cuts_path, candidates_path, panels_path
+    )
+    cuts, cut_order = _load_cuts(cuts_resolved, segments)
+    has_state = cand_resolved.is_file()
+    candidates = _load_panel_candidates(cand_resolved) if has_state else []
+    default_downstream = downstream_paths_for_transcript(source_path)
+    downstream = downstream_paths or DownstreamPaths(
+        panel_candidates=cand_resolved,
+        panels=panels_resolved,
+        render=default_downstream.render,
+        preview_dir=default_downstream.preview_dir,
+        outputs_dir=default_downstream.outputs_dir,
+    )
+    state = _PanelsState(
+        segments=segments,
+        cuts=cuts,
+        cut_order=cut_order,
+        candidates_path=cand_resolved,
+        panels_path=panels_resolved,
+        downstream_paths=downstream,
+        candidates=candidates,
+        finalized=any(c["status"] == "confirmed" for c in candidates),
+    )
+    return state, has_state
+
+
 def _require_text(value: object, name: str) -> str:
     cleaned = str(value or "").strip()
     if not cleaned:
@@ -217,34 +257,12 @@ def _require_int(value: object, name: str) -> int:
     return int(value)
 
 
-def _require_cut(state: _PanelsState, cut_id: str) -> dict:
-    if not state.cuts:
-        raise ValueError(
-            "no finalized cuts exist in cuts.json; finalize cuts with the Find Agent first"
-        )
-    cleaned = str(cut_id or "").strip()
-    if cleaned not in state.cuts:
-        raise ValueError(f"unknown cut_id: {cut_id}")
-    return state.cuts[cleaned]
-
-
 def _find_candidate(state: _PanelsState, cut_id: str) -> dict | None:
     cleaned = str(cut_id or "").strip()
     for candidate in state.candidates:
         if candidate["cut_id"] == cleaned:
             return candidate
     return None
-
-
-def _require_candidate(state: _PanelsState, cut_id: str) -> dict:
-    if not state.cuts:
-        raise ValueError(
-            "no finalized cuts exist in cuts.json; finalize cuts with the Find Agent first"
-        )
-    candidate = _find_candidate(state, cut_id)
-    if candidate is None:
-        raise ValueError(f"no panel candidate exists for cut_id: {cut_id}")
-    return candidate
 
 
 def _coerce_pair(item: object, panel_index: int) -> tuple[int, int]:
@@ -261,6 +279,26 @@ def _coerce_pair(item: object, panel_index: int) -> tuple[int, int]:
     raise ValueError(
         f"panel {panel_index} must be a [start_segment, end_segment] pair: {item}"
     )
+
+
+def _outside_cut_panel(
+    cut: dict, panel_ranges: object
+) -> tuple[int, int, int] | None:
+    """Return (panel_index, start, end) for the first panel outside the cut, if any."""
+    if not isinstance(panel_ranges, (list, tuple)):
+        return None
+    cut_start = int(cut["start_segment"])
+    cut_end = int(cut["end_segment"])
+    for idx, raw_pair in enumerate(panel_ranges, start=1):
+        try:
+            start_segment, end_segment = _coerce_pair(raw_pair, idx)
+        except (TypeError, ValueError):
+            continue
+        if end_segment < start_segment:
+            continue
+        if not (cut_start <= start_segment <= end_segment <= cut_end):
+            return idx, start_segment, end_segment
+    return None
 
 
 def _derive_panels(state: _PanelsState, cut: dict, panel_ranges: object) -> list[dict]:
@@ -419,40 +457,25 @@ def build_panels_tools(
     previews/final images of affected cuts are invalidated.
     """
     source_path = Path(transcript_path)
-    original = load_transcript_file(source_path)
-    resolved = resolve_transcript_path(source_path)
-    reviewed = original if resolved == source_path else load_transcript_file(resolved)
-    segments = rehydrate_segments(original, reviewed)
-
-    cuts_resolved, cand_resolved, panels_resolved = _panels_artifact_paths(
-        source_path, cuts_path, candidates_path, panels_path
-    )
-    cuts, cut_order = _load_cuts(cuts_resolved, segments)
-    has_state = cand_resolved.is_file()
-    candidates = _load_panel_candidates(cand_resolved) if has_state else []
     default_downstream = downstream_paths_for_transcript(source_path)
-    downstream = downstream_paths or DownstreamPaths(
-        panel_candidates=cand_resolved,
-        panels=panels_resolved,
-        render=default_downstream.render,
-        preview_dir=default_downstream.preview_dir,
-        outputs_dir=default_downstream.outputs_dir,
-    )
-
-    state = _PanelsState(
-        segments=segments,
-        cuts=cuts,
-        cut_order=cut_order,
-        candidates_path=cand_resolved,
-        panels_path=panels_resolved,
-        downstream_paths=downstream,
-        candidates=candidates,
-        finalized=any(c["status"] == "confirmed" for c in candidates),
+    downstream = downstream_paths or default_downstream
+    state, has_state = _read_panels_state(
+        source_path, cuts_path, candidates_path, panels_path, downstream
     )
     if not has_state:
         _persist_candidates(state)
     if not state.panels_path.is_file():
         _write_json(state.panels_path, [])
+
+    def _refresh_state() -> None:
+        fresh, _has = _read_panels_state(
+            source_path, cuts_path, candidates_path, panels_path, downstream
+        )
+        state.segments = fresh.segments
+        state.cuts = fresh.cuts
+        state.cut_order = fresh.cut_order
+        state.candidates = fresh.candidates
+        state.finalized = fresh.finalized
 
     def _persisted_panels_table() -> str:
         return format_panels_table(_load_panel_candidates(state.candidates_path))
@@ -465,11 +488,32 @@ def build_panels_tools(
             _persist_panels(state)
             invalidate_panels_downstream(state.downstream_paths, {cut_id})
 
+    def _resolve_cut(cut_id: str | None) -> tuple[dict | None, str | None]:
+        cleaned = str(cut_id or "").strip()
+        if not cleaned:
+            return None, (
+                "cut_id is required: pass an existing finalized cut id (for example "
+                "'C1'); no change was made.\n\n" + _persisted_panels_table()
+            )
+        if not state.cuts:
+            return None, (
+                "No finalized cuts exist yet; confirm cuts with the Find Agent "
+                "before working on panels.\n\n" + _persisted_panels_table()
+            )
+        cut = state.cuts.get(cleaned)
+        if cut is None:
+            return None, (
+                f"Cut {cleaned} is not a finalized cut; use an existing finalized "
+                "cut id from the context; no change was made.\n\n"
+                + _persisted_panels_table()
+            )
+        return cut, None
+
     def write_panels(
-        cut_id: str,
-        panel_ranges: list[list[int]],
-        status: str,
-        reason: str,
+        cut_id: str | None = None,
+        panel_ranges: list[list[int]] | None = None,
+        status: str = "",
+        reason: str = "",
         why: str = "",
     ) -> str:
         """Create or replace the 6-panel grid for a finalized cut in any status.
@@ -483,14 +527,33 @@ def build_panels_tools(
           most 20 words.
 
         WHEN NOT TO USE:
-        - Never pick segments outside the cut's `[start_segment, end_segment]`.
+        - Never pick segments outside the cut's `[start_segment, end_segment]`:
+          a panel outside the cut returns a clear message and saves nothing, so
+          ask the Find Agent to expand the cut instead of retrying.
         - Never confirm, discard, or overwrite a grid without the user's request
           or explicit decision.
         """
-        cut = _require_cut(state, cut_id)
+        _refresh_state()
+        cut, error = _resolve_cut(cut_id)
+        if error is not None or cut is None:
+            return error or ""
         cleaned_status = _require_status(status)
         cleaned_reason = _require_text(reason, "reason")
         cleaned_why = str(why or "").strip()
+        if panel_ranges is None:
+            return (
+                "panel_ranges is required: provide 6 [start_segment, end_segment] "
+                f"pairs; no panels were saved.\n\n{_persisted_panels_table()}"
+            )
+        outside = _outside_cut_panel(cut, panel_ranges)
+        if outside is not None:
+            idx, start_segment, end_segment = outside
+            return (
+                f"Panel {idx} ({start_segment}-{end_segment}) is outside cut "
+                f"{cut['id']} ({cut['start_segment']}-{cut['end_segment']}); pick "
+                "segments inside the cut or ask the Find Agent to expand the cut "
+                f"first. No panels were saved.\n\n{_persisted_panels_table()}"
+            )
         derived = _derive_panels(state, cut, panel_ranges)
         existing = _find_candidate(state, cut["id"])
         old_status = existing["status"] if existing is not None else None
@@ -522,9 +585,9 @@ def build_panels_tools(
         return message
 
     def edit_panel(
-        cut_id: str,
-        panel_index: int,
-        reason: str,
+        cut_id: str | None = None,
+        panel_index: int | None = None,
+        reason: str = "",
         start_segment: int | None = None,
         end_segment: int | None = None,
         status: str | None = None,
@@ -533,18 +596,37 @@ def build_panels_tools(
 
         Works on proposed, confirmed, and discarded grids. If the grid is (or
         becomes) confirmed, `panels.json` is updated automatically and the
-        affected previews/final image are invalidated. To avoid overlaps while
+        affected previews/final image are invalidated. Missing `cut_id` or
+        `panel_index`, a grid that does not exist, or a panel outside the cut
+        return a clear message instead of raising. To avoid overlaps while
         shifting segments between neighbors, shrink the neighbor panel first.
         """
-        cut = _require_cut(state, cut_id)
-        candidate = _require_candidate(state, cut["id"])
+        _refresh_state()
+        cut, error = _resolve_cut(cut_id)
+        if error is not None or cut is None:
+            return error or ""
+        candidate = _find_candidate(state, cut["id"])
+        if candidate is None:
+            return (
+                f"No panel grid exists yet for cut {cut['id']}; create it with "
+                f"write_panels first; no change was made.\n\n"
+                f"{_persisted_panels_table()}"
+            )
+        if panel_index is None:
+            return (
+                "panel_index is required (1..6); no change was made.\n\n"
+                f"{_persisted_panels_table()}"
+            )
         old_status = candidate["status"]
         idx = _require_int(panel_index, "panel_index")
         if not (1 <= idx <= PANELS_COUNT):
             raise ValueError(f"panel_index must be between 1 and {PANELS_COUNT}")
         cleaned_reason = _require_text(reason, "reason")
         if start_segment is None and end_segment is None and status is None:
-            raise ValueError("provide start_segment, end_segment, or status to update")
+            return (
+                f"No change applied: provide start_segment, end_segment, or status "
+                f"to update {cut['id']} P{idx}.\n\n{_persisted_panels_table()}"
+            )
         cleaned_status = _require_status(status) if status is not None else old_status
 
         new_ranges = [
@@ -562,6 +644,16 @@ def build_panels_tools(
             else _require_int(end_segment, "end_segment")
         )
         new_ranges[idx - 1] = [new_start, new_end]
+        outside = _outside_cut_panel(cut, new_ranges)
+        if outside is not None:
+            out_idx, out_start, out_end = outside
+            return (
+                f"Panel {out_idx} ({out_start}-{out_end}) is outside cut "
+                f"{cut['id']} ({cut['start_segment']}-{cut['end_segment']}); pick "
+                "segments inside the cut or ask the Find Agent to expand the cut "
+                f"first. No change was made to {cut['id']}.\n\n"
+                f"{_persisted_panels_table()}"
+            )
         derived = _derive_panels(state, cut, new_ranges)
         candidate["panels"] = derived
         candidate["decision_reason"] = cleaned_reason
@@ -578,9 +670,25 @@ def build_panels_tools(
             message += f"\n\n{NEXT_STEP_AFTER_PANELS}"
         return message
 
-    def delete_panels(cut_id: str, reason: str) -> str:
-        """Delete a cut's panel grid regardless of status and invalidate downstream."""
-        candidate = _require_candidate(state, cut_id)
+    def delete_panels(cut_id: str | None = None, reason: str = "") -> str:
+        """Delete a cut's panel grid regardless of status and invalidate downstream.
+
+        Missing/unknown `cut_id` (including deleting an already removed grid) is
+        a safe no-op with a clear message, so repeated calls never raise.
+        """
+        _refresh_state()
+        cleaned_cut_id = str(cut_id or "").strip()
+        if not cleaned_cut_id:
+            return (
+                "cut_id is required: pass the existing cut id (for example 'C1'); "
+                f"nothing was deleted.\n\n{_persisted_panels_table()}"
+            )
+        candidate = _find_candidate(state, cleaned_cut_id)
+        if candidate is None:
+            return (
+                f"No panel grid exists for cut {cleaned_cut_id}; nothing to "
+                f"delete.\n\n{_persisted_panels_table()}"
+            )
         _require_text(reason, "reason")
         old_status = candidate["status"]
         state.candidates.remove(candidate)
@@ -611,16 +719,30 @@ def build_panels_agent(
     """Build the Panels Agent for a single chat turn.
 
     Stateless by design: call this again on every user message. The tools reload
-    the panel state from `panel_candidates.json` and `panels.json`, and the
-    injected context reflects the current state of the run.
+    the panel state, finalized cuts, and reviewed transcript on every call, and
+    a pre-hook refreshes the injected context before each delegation so a
+    long-lived member sees cuts written earlier in the same turn.
     """
+    source_path = Path(transcript_path)
+    resolved_downstream = downstream_paths or downstream_paths_for_transcript(source_path)
     tools, context = build_panels_tools(
         transcript_path,
         cuts_path=cuts_path,
         candidates_path=candidates_path,
         panels_path=panels_path,
-        downstream_paths=downstream_paths,
+        downstream_paths=resolved_downstream,
     )
+
+    def _refresh_context(agent: Agent) -> None:
+        fresh, _has = _read_panels_state(
+            source_path,
+            cuts_path,
+            candidates_path,
+            panels_path,
+            resolved_downstream,
+        )
+        agent.additional_context = format_panels_context(fresh)
+
     return Agent(
         name=PANELS_AGENT_NAME,
         role=PANELS_AGENT_ROLE,
@@ -628,5 +750,6 @@ def build_panels_agent(
         instructions=PANELS_AGENT_INSTRUCTIONS,
         additional_context=context,
         tools=[tools["write_panels"], tools["edit_panel"], tools["delete_panels"]],
+        pre_hooks=[_refresh_context],
         telemetry=False,
     )

@@ -35,10 +35,10 @@
 ## Fase 4 — Estado consistente entre etapas e tools resilientes
 **Objetivo:** garantir que cada etapa delegada enxergue os artefatos persistidos atualizados e que chamadas inválidas previsíveis retornem erros claros sem poluir os logs.
 
-- [ ] recarregar estado e contexto dos especialistas antes de cada delegação em turnos multi-etapa, sem snapshots antigos entre Find e Panels
-- [ ] transformar validações previsíveis das tools (sugestão idêntica, segmento já apagado, corte duplicado, argumento ausente, painel fora do corte) em respostas claras ou no-ops seguros, sem traceback
-- [ ] evitar retries/cortes extras quando o downstream reportar estado desatualizado e limitar iterações em turnos autônomos
-- [ ] cobrir com testes fake o fluxo autônomo completo revisão → cortes → painéis e a regressão do fluxo padrão etapa por etapa
+- [x] recarregar estado e contexto dos especialistas antes de cada delegação em turnos multi-etapa, sem snapshots antigos entre Find e Panels
+- [x] transformar validações previsíveis das tools (sugestão idêntica, segmento já apagado, corte duplicado, argumento ausente, painel fora do corte) em respostas claras ou no-ops seguros, sem traceback
+- [x] evitar retries/cortes extras quando o downstream reportar estado desatualizado e limitar iterações em turnos autônomos
+- [x] cobrir com testes fake o fluxo autônomo completo revisão → cortes → painéis e a regressão do fluxo padrão etapa por etapa
 
 **Definição de concluída:** um pedido autônomo executa revisão, cortes e painéis no mesmo turno com estado fresco, sem erros de snapshot antigo nem tracebacks de validação previsível, e o fluxo padrão continua exigindo aprovação do usuário.
 

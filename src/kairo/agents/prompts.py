@@ -150,6 +150,12 @@ TRANSCRIPT_REVIEW_AGENT_INSTRUCTIONS: list[str] = [
         "`delete_segment` are valid on any segment in any status, so you can revise an already "
         "approved transcript."
     ),
+    (
+        "PREDICTABLE NO-OPS: if a tool replies 'No change needed' (identical text or segment "
+        "already deleted) or 'No new suggestion needed' (duplicate pending suggestion), the "
+        "desired state is already satisfied. Do not retry the same call or create a replacement "
+        "suggestion; report the outcome briefly and move on."
+    ),
 ]
 
 FIND_AGENT_NAME = "Find Agent"
@@ -253,6 +259,13 @@ FIND_AGENT_INSTRUCTIONS: list[str] = [
         "Do not modify the transcript. Titles and hooks are short labels for the chat; the cut "
         "text and timestamps always come from the transcript segments. Keep every candidate "
         "inside the active segment_ids shown in the context."
+    ),
+    (
+        "PREDICTABLE CONFLICTS: if a tool replies that a range already exists (returning the "
+        "existing cut id), that `cut_id` is required, or that a cut does not exist, do not retry "
+        "the same call and never create a replacement candidate. Reuse the returned existing id "
+        "with `edit_cut` or report the result. If `delete_cut` reports nothing to delete, the cut "
+        "is already gone; do not recreate it and do not call `delete_cut` again."
     ),
 ]
 
@@ -362,6 +375,13 @@ PANELS_AGENT_INSTRUCTIONS: list[str] = [
         "`write_panels`, `edit_panel`, or `delete_panels` on existing `cut_id` entries instead "
         "of creating duplicates."
     ),
+    (
+        "PREDICTABLE CONFLICTS: if a tool replies that a panel is outside the cut, that no "
+        "finalized cuts exist, that a cut or grid does not exist, that `cut_id`/`panel_index` is "
+        "required, or that nothing was deleted, do not retry the same call and do not recreate a "
+        "grid. Pick segments inside the cut or report the next action (for example ask the Find "
+        "Agent to expand the cut); pass the existing id explicitly on the next valid call."
+    ),
 ]
 
 KAIRO_TEAM_NAME = "Kairo Team"
@@ -444,6 +464,16 @@ KAIRO_TEAM_INSTRUCTIONS: list[str] = [
         "STATE (S* suggestions, C* cut candidates, finalized cuts, or P1–P6 panel candidates) "
         "when the user gives a short approval or follow-up reply, and delegate to the "
         "specialist responsible for that active stage."
+    ),
+    (
+        "FRESH STATE & ONE-PASS EXECUTION: specialists reload the persisted artifacts and "
+        "refresh their context before every delegation, so never re-delegate a completed stage "
+        "and never create extra cuts, candidates, or panels to 'fix' state that was already "
+        "saved. If a tool returns an existing id, a no-change/no-op message, or says something "
+        "does not exist, use that result instead of retrying the same call. In AUTONOMOUS MODE "
+        "run each remaining stage once in sequence (review → cuts → panels), avoid retry loops, "
+        "and if a provider error occurs (for example 429 rate limit) stop immediately and reply "
+        "with a clear message; never repeat stages that already succeeded."
     ),
     (
         "RESPONSE DISCIPLINE — product language only: relay specialist confirmations in the "
