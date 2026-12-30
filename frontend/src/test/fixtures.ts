@@ -19,6 +19,7 @@ export const defaultSettings: SettingsValues = {
   ollama_model: "gpt-oss:120b-cloud",
   openrouter_model: "baidu/ernie-5.5-flash-preview:free",
   groq_model: "openai/gpt-oss-120b",
+  google_model: "gemini-3.5-flash-lite",
   ollama_host: null,
 };
 
@@ -27,6 +28,7 @@ export const settingsResponse: SettingsResponse = {
   keys: {
     openrouter_api_key: { configured: true, source: "settings" },
     groq_api_key: { configured: false, source: null },
+    google_api_key: { configured: false, source: null },
   },
 };
 

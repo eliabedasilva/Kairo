@@ -4,6 +4,7 @@ from agno.models.ollama import Ollama
 from agno.models.openrouter import OpenRouter
 
 from kairo.config.settings import (
+    DEFAULT_GOOGLE_MODEL,
     DEFAULT_GROQ_MODEL,
     DEFAULT_OLLAMA_MODEL,
     DEFAULT_OPENROUTER_MODEL,
@@ -14,6 +15,7 @@ from kairo.config.settings import (
 DEFAULT_MAX_TOKENS = 16384
 
 __all__ = [
+    "DEFAULT_GOOGLE_MODEL",
     "DEFAULT_GROQ_MODEL",
     "DEFAULT_MAX_TOKENS",
     "DEFAULT_OLLAMA_MODEL",
@@ -30,7 +32,7 @@ def build_model(
     max_tokens: int = DEFAULT_MAX_TOKENS,
     settings: Settings | None = None,
 ):
-    """Build an Agno model for Ollama, OpenRouter, or Groq."""
+    """Build an Agno model for Ollama, OpenRouter, Groq, or Google AI Studio."""
     cfg = settings or load_settings()
     resolved_provider = provider or cfg.llm_provider
 
@@ -62,5 +64,17 @@ def build_model(
             api_key=api_key,
             temperature=temperature,
             max_tokens=max_tokens,
+        )
+    if resolved_provider == "google":
+        from agno.models.google import Gemini
+
+        api_key = cfg.google_api_key or ""
+        if not api_key:
+            raise ValueError("GOOGLE_API_KEY is not set")
+        return Gemini(
+            id=model_id or cfg.google_model,
+            api_key=api_key,
+            temperature=temperature,
+            max_output_tokens=max_tokens,
         )
     raise ValueError(f"unknown provider: {resolved_provider}")

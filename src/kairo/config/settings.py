@@ -24,15 +24,17 @@ DEFAULT_LLM_PROVIDER = "openrouter"
 DEFAULT_OLLAMA_MODEL = "gpt-oss:120b-cloud"
 DEFAULT_OPENROUTER_MODEL = "baidu/ernie-5.5-flash-preview:free"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-120b"
+DEFAULT_GOOGLE_MODEL = "gemini-3.5-flash-lite"
 
 # Secret fields exposed to the API only as presence/source flags.
 SECRET_FIELDS: dict[str, str] = {
     "openrouter_api_key": "OPENROUTER_API_KEY",
     "groq_api_key": "GROQ_API_KEY",
+    "google_api_key": "GOOGLE_API_KEY",
 }
 
 TRANSCRIBE_PROVIDERS = ("local", "groq")
-LLM_PROVIDERS = ("ollama", "openrouter", "groq")
+LLM_PROVIDERS = ("ollama", "openrouter", "groq", "google")
 
 
 class Settings(BaseModel):
@@ -47,16 +49,24 @@ class Settings(BaseModel):
     render_preview_size: int = Field(default=DEFAULT_RENDER_PREVIEW_SIZE, ge=64, le=1080)
     max_video_seconds: int = Field(default=DEFAULT_MAX_VIDEO_SECONDS, ge=1, le=600)
 
-    llm_provider: Literal["ollama", "openrouter", "groq"] = DEFAULT_LLM_PROVIDER
+    llm_provider: Literal["ollama", "openrouter", "groq", "google"] = DEFAULT_LLM_PROVIDER
     ollama_model: str = Field(default=DEFAULT_OLLAMA_MODEL, min_length=1)
     openrouter_model: str = Field(default=DEFAULT_OPENROUTER_MODEL, min_length=1)
     groq_model: str = Field(default=DEFAULT_GROQ_MODEL, min_length=1)
+    google_model: str = Field(default=DEFAULT_GOOGLE_MODEL, min_length=1)
 
     ollama_host: str | None = None
     openrouter_api_key: str | None = None
     groq_api_key: str | None = None
+    google_api_key: str | None = None
 
-    @field_validator("ollama_host", "openrouter_api_key", "groq_api_key", mode="before")
+    @field_validator(
+        "ollama_host",
+        "openrouter_api_key",
+        "groq_api_key",
+        "google_api_key",
+        mode="before",
+    )
     @classmethod
     def _blank_to_none(cls, value: object) -> object:
         if value is None:
@@ -83,9 +93,11 @@ def _env_defaults() -> dict[str, str | None]:
         "ollama_model": os.getenv("KAIRO_OLLAMA_MODEL") or DEFAULT_OLLAMA_MODEL,
         "openrouter_model": os.getenv("KAIRO_OPENROUTER_MODEL") or DEFAULT_OPENROUTER_MODEL,
         "groq_model": os.getenv("KAIRO_GROQ_MODEL") or DEFAULT_GROQ_MODEL,
+        "google_model": os.getenv("KAIRO_GOOGLE_MODEL") or DEFAULT_GOOGLE_MODEL,
         "ollama_host": os.getenv("OLLAMA_HOST") or None,
         "openrouter_api_key": os.getenv("OPENROUTER_API_KEY") or None,
         "groq_api_key": os.getenv("GROQ_API_KEY") or None,
+        "google_api_key": os.getenv("GOOGLE_API_KEY") or None,
     }
 
 

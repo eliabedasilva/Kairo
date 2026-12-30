@@ -15,26 +15,37 @@ import {
 import StatusMessage from "../components/StatusMessage";
 import { useToast } from "../components/ToastProvider";
 
-const SECRET_FIELDS = ["openrouter_api_key", "groq_api_key"] as const;
+const SECRET_FIELDS = [
+  "openrouter_api_key",
+  "groq_api_key",
+  "google_api_key",
+] as const;
 type SecretField = (typeof SECRET_FIELDS)[number];
 type DraftKeys = Record<SecretField, string>;
 type FieldErrors = Record<string, string>;
 
-const EMPTY_KEYS: DraftKeys = { openrouter_api_key: "", groq_api_key: "" };
+const EMPTY_KEYS: DraftKeys = {
+  openrouter_api_key: "",
+  groq_api_key: "",
+  google_api_key: "",
+};
 
 const SECRET_LABELS: Record<SecretField, string> = {
   openrouter_api_key: "OpenRouter API key",
   groq_api_key: "Groq API key",
+  google_api_key: "Google AI Studio API key",
 };
 
 const SECRET_USAGE: Record<SecretField, string> = {
   openrouter_api_key: "Used by the OpenRouter LLM provider.",
   groq_api_key: "Used by Groq transcription and the Groq LLM provider.",
+  google_api_key: "Used by the Google AI Studio (Gemini) LLM provider.",
 };
 
 const LLM_KEY_USAGE: Record<string, string> = {
   openrouter: "OpenRouter needs the OpenRouter API key.",
   groq: "Groq needs the Groq API key.",
+  google: "Google AI Studio needs the Google AI Studio API key.",
   ollama: "Ollama uses the host below, not an API key.",
 };
 
@@ -54,6 +65,7 @@ export function validateSettings(values: SettingsValues): FieldErrors {
     ["ollama_model", "Enter an Ollama model."],
     ["openrouter_model", "Enter an OpenRouter model."],
     ["groq_model", "Enter a Groq model."],
+    ["google_model", "Enter a Google AI Studio model."],
   ];
   for (const [field, message] of required) {
     if (!String(values[field] ?? "").trim()) {
@@ -365,6 +377,7 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
             >
               <option value="openrouter">OpenRouter</option>
               <option value="groq">Groq</option>
+              <option value="google">Google AI Studio</option>
               <option value="ollama">Ollama</option>
             </select>
             <p className="field-hint">{LLM_KEY_USAGE[form.llm_provider]}</p>
@@ -382,6 +395,13 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
             value={form.groq_model}
             error={errors.groq_model}
             onChange={(value) => update("groq_model", value)}
+          />
+          <TextField
+            id="google_model"
+            label="Google AI Studio model"
+            value={form.google_model}
+            error={errors.google_model}
+            onChange={(value) => update("google_model", value)}
           />
           <TextField
             id="ollama_model"

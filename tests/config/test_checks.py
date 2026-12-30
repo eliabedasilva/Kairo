@@ -71,6 +71,29 @@ def test_check_llm_reports_success_with_draft_model(monkeypatch):
     assert model.calls
 
 
+def test_check_llm_google_uses_the_google_model_field(monkeypatch):
+    seen = {}
+
+    def factory(provider, *, model_id, temperature, max_tokens, settings):
+        seen.update(provider=provider, model_id=model_id, settings=settings)
+        return FakeModel()
+
+    monkeypatch.setattr(checks, "build_model", factory)
+
+    result = check_llm(
+        Settings(
+            llm_provider="google",
+            google_model="gemini-draft",
+            google_api_key="draft-key",
+        )
+    )
+
+    assert result.ok is True
+    assert seen["provider"] == "google"
+    assert seen["model_id"] == "gemini-draft"
+    assert seen["settings"].google_api_key == "draft-key"
+
+
 def test_check_llm_failure_is_generic(monkeypatch):
     def factory(*args, **kwargs):
         return FakeModel(error=RuntimeError("auth failed for sk-secret-value"))

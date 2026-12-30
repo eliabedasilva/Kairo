@@ -54,7 +54,11 @@ describe("SettingsTab", () => {
     expect(
       screen.getByText("Configured in data/settings.json."),
     ).toBeTruthy();
-    expect(screen.getByText("Not set.")).toBeTruthy();
+    expect(screen.getAllByText("Not set.").length).toBeGreaterThanOrEqual(2);
+    expect(
+      (screen.getByLabelText("Google AI Studio API key") as HTMLInputElement)
+        .value,
+    ).toBe("");
   });
 
   it("saves the edited form and shows a confirmation", async () => {
@@ -121,6 +125,62 @@ describe("SettingsTab", () => {
     fireEvent.change(input, { target: { value: "601" } });
     expect(screen.getByText("Use a whole number from 1 to 600.")).toBeTruthy();
     expect(save.disabled).toBe(true);
+  });
+
+  it("supports the Google AI Studio provider, model, and key", async () => {
+    let putBody: Record<string, unknown> | null = null;
+    stubFetch((url, init) => {
+      if (!init || init.method === undefined) {
+        return jsonResponse(settingsResponse);
+      }
+      putBody = JSON.parse(String(init.body));
+      return jsonResponse({
+        settings: {
+          ...defaultSettings,
+          llm_provider: "google",
+          google_model: "gemini-test",
+        },
+        keys: {
+          ...settingsResponse.keys,
+          google_api_key: { configured: true, source: "settings" },
+        },
+      });
+    });
+
+    await renderLoaded();
+    fireEvent.change(document.getElementById("llm_provider") as HTMLElement, {
+      target: { value: "google" },
+    });
+    expect(
+      screen.getByText("Google AI Studio needs the Google AI Studio API key."),
+    ).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Google AI Studio model"), {
+      target: { value: "gemini-test" },
+    });
+    fireEvent.change(screen.getByLabelText("Google AI Studio API key"), {
+      target: { value: "google-draft-key" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(await screen.findByText("Settings saved.")).toBeTruthy();
+    expect(putBody).toMatchObject({
+      llm_provider: "google",
+      google_model: "gemini-test",
+      google_api_key: "google-draft-key",
+    });
+  });
+
+  it("requires a Google AI Studio model value", async () => {
+    settingsStub();
+
+    await renderLoaded();
+    fireEvent.change(screen.getByLabelText("Google AI Studio model"), {
+      target: { value: "   " },
+    });
+    expect(screen.getByText("Enter a Google AI Studio model.")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Save settings" }),
+    ).toHaveProperty("disabled", true);
   });
 
   it("tests the draft settings and shows both check results", async () => {

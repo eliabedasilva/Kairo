@@ -24,6 +24,7 @@ _MODEL_FIELDS = {
     "ollama": "ollama_model",
     "openrouter": "openrouter_model",
     "groq": "groq_model",
+    "google": "google_model",
 }
 
 

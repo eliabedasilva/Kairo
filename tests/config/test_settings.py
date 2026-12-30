@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from kairo.config.settings import (
+    DEFAULT_GOOGLE_MODEL,
     DEFAULT_LANGUAGE,
     DEFAULT_LLM_PROVIDER,
     DEFAULT_MAX_VIDEO_SECONDS,
@@ -37,6 +38,7 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("KAIRO_LANGUAGE", raising=False)
     monkeypatch.delenv("KAIRO_LLM_PROVIDER", raising=False)
     monkeypatch.delenv("KAIRO_OPENROUTER_MODEL", raising=False)
+    monkeypatch.delenv("KAIRO_GOOGLE_MODEL", raising=False)
     monkeypatch.delenv("KAIRO_RENDER_CANDIDATE_COUNT", raising=False)
     monkeypatch.delenv("KAIRO_RENDER_PREVIEW_SIZE", raising=False)
     monkeypatch.delenv("KAIRO_MAX_VIDEO_SECONDS", raising=False)
@@ -49,6 +51,7 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     assert cfg.llm_provider == DEFAULT_LLM_PROVIDER
     assert cfg.openrouter_model == "baidu/ernie-5.5-flash-preview:free"
     assert cfg.openrouter_model == DEFAULT_OPENROUTER_MODEL
+    assert cfg.google_model == DEFAULT_GOOGLE_MODEL == "gemini-3.5-flash-lite"
     assert cfg.render_candidate_count == DEFAULT_RENDER_CANDIDATE_COUNT == 5
     assert cfg.render_preview_size == DEFAULT_RENDER_PREVIEW_SIZE == 540
     assert cfg.max_video_seconds == DEFAULT_MAX_VIDEO_SECONDS == 600
@@ -63,6 +66,15 @@ def test_max_video_seconds_follows_env_and_file_precedence(
     settings_file = tmp_path / "settings.json"
     save_settings(Settings(max_video_seconds=60), path=settings_file)
     assert load_settings(settings_file).max_video_seconds == 60
+
+
+def test_google_settings_follow_env_and_file_precedence(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("KAIRO_GOOGLE_MODEL", "gemini-from-env")
+    assert load_settings(tmp_path / "missing.json").google_model == "gemini-from-env"
+
+    settings_file = tmp_path / "settings.json"
+    save_settings(Settings(google_model="gemini-from-file"), path=settings_file)
+    assert load_settings(settings_file).google_model == "gemini-from-file"
 
 
 def test_render_settings_follow_env_and_file_precedence(tmp_path: Path, monkeypatch):
@@ -116,6 +128,7 @@ def _values(**overrides):
         "ollama_model": "gpt-oss:120b-cloud",
         "openrouter_model": "baidu/ernie-5.5-flash-preview:free",
         "groq_model": "openai/gpt-oss-120b",
+        "google_model": "gemini-3.5-flash-lite",
     }
     base.update(overrides)
     return base
@@ -133,6 +146,7 @@ def _values(**overrides):
         ("max_video_seconds", 0),
         ("max_video_seconds", 601),
         ("whisper_model", ""),
+        ("google_model", ""),
     ],
 )
 def test_settings_reject_invalid_values(field, value):
@@ -141,21 +155,29 @@ def test_settings_reject_invalid_values(field, value):
 
 
 def test_public_settings_never_includes_secrets():
-    settings = Settings(openrouter_api_key="or-secret", groq_api_key="groq-secret")
+    settings = Settings(
+        openrouter_api_key="or-secret",
+        groq_api_key="groq-secret",
+        google_api_key="google-secret",
+    )
     public = public_settings(settings)
     assert "llm_provider" in public
     assert "openrouter_api_key" not in public
     assert "groq_api_key" not in public
+    assert "google_api_key" not in public
+    assert public["google_model"] == "gemini-3.5-flash-lite"
 
 
 def test_key_sources_reports_settings_env_and_missing(tmp_path, monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "env-key")
+    monkeypatch.setenv("GOOGLE_API_KEY", "google-env-key")
     path = tmp_path / "settings.json"
     update_settings(_values(), secrets={"openrouter_api_key": "saved-key"}, path=path)
 
     sources = key_sources(path)
     assert sources["openrouter_api_key"] == "settings"
     assert sources["groq_api_key"] == "env"
+    assert sources["google_api_key"] == "env"
 
 
 def test_update_settings_keeps_empty_secret_and_clears_on_request(tmp_path, monkeypatch):
