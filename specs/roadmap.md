@@ -32,7 +32,17 @@
 
 **Definição de concluída:** um agente consegue editar ou apagar artefatos já aprovados com o downstream invalidado corretamente, e o coordenador conduz o chat sozinho quando solicitado sem alterar o fluxo padrão.
 
-## Fase 4 — Servidor MCP
+## Fase 4 — Estado consistente entre etapas e tools resilientes
+**Objetivo:** garantir que cada etapa delegada enxergue os artefatos persistidos atualizados e que chamadas inválidas previsíveis retornem erros claros sem poluir os logs.
+
+- [ ] recarregar estado e contexto dos especialistas antes de cada delegação em turnos multi-etapa, sem snapshots antigos entre Find e Panels
+- [ ] transformar validações previsíveis das tools (sugestão idêntica, segmento já apagado, corte duplicado, argumento ausente, painel fora do corte) em respostas claras ou no-ops seguros, sem traceback
+- [ ] evitar retries/cortes extras quando o downstream reportar estado desatualizado e limitar iterações em turnos autônomos
+- [ ] cobrir com testes fake o fluxo autônomo completo revisão → cortes → painéis e a regressão do fluxo padrão etapa por etapa
+
+**Definição de concluída:** um pedido autônomo executa revisão, cortes e painéis no mesmo turno com estado fresco, sem erros de snapshot antigo nem tracebacks de validação previsível, e o fluxo padrão continua exigindo aprovação do usuário.
+
+## Fase 5 — Servidor MCP
 **Objetivo:** expor o pipeline como um servidor MCP local via stdio para que um agente externo orquestre os sub-agentes e as etapas determinísticas.
 
 - [ ] criar o servidor MCP local via stdio (console script `kairo-mcp`)
@@ -42,13 +52,3 @@
 - [ ] validar com testes usando sub-agentes fake e documentar a configuração em clientes MCP
 
 **Definição de concluída:** um cliente MCP externo inicia o `kairo-mcp`, executa o pipeline completo (transcrição → revisão → cortes → painéis → previews/render) chamando as tools, e a web app continua funcionando normalmente.
-
-## Fase 5 — Estado consistente entre etapas e tools resilientes
-**Objetivo:** garantir que cada etapa delegada enxergue os artefatos persistidos atualizados e que chamadas inválidas previsíveis retornem erros claros sem poluir os logs.
-
-- [ ] recarregar estado e contexto dos especialistas antes de cada delegação em turnos multi-etapa, sem snapshots antigos entre Find e Panels
-- [ ] transformar validações previsíveis das tools (sugestão idêntica, segmento já apagado, corte duplicado, argumento ausente, painel fora do corte) em respostas claras ou no-ops seguros, sem traceback
-- [ ] evitar retries/cortes extras quando o downstream reportar estado desatualizado e limitar iterações em turnos autônomos
-- [ ] cobrir com testes fake o fluxo autônomo completo revisão → cortes → painéis e a regressão do fluxo padrão etapa por etapa
-
-**Definição de concluída:** um pedido autônomo executa revisão, cortes e painéis no mesmo turno com estado fresco, sem erros de snapshot antigo nem tracebacks de validação previsível, e o fluxo padrão continua exigindo aprovação do usuário.
