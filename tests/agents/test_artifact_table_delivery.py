@@ -338,6 +338,9 @@ def test_prompts_enforce_canonical_headers_review_rubric_and_implicit_finalizati
     assert "first delegate to find agent" in team_lower
     assert "do not run these two delegations in parallel" in team_lower
     assert "recreate the grid as `status='proposed'`" in team_lower
+    assert "never call `edit_cut` without `cut_id`" in find_lower
+    assert "always pass the existing `cut_id` explicitly" in find_lower
+    assert "always name the target `cut_id`" in team_lower
 
     for prompt in (transcript, find, panels, team):
         for old_tool in (

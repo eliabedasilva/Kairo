@@ -392,10 +392,11 @@ def build_find_tools(
     ) -> str:
         """Edit any field or status of a cut, regardless of its current status.
 
-        Valid on proposed, confirmed, and discarded cuts alike. Moving borders
-        keeps the same cut id and invalidates panels/previews tied to that cut;
-        `cuts.json` is updated automatically when the status becomes/leaves
-        confirmed.
+        ALWAYS pass the existing `cut_id` explicitly (for example 'C2'); never
+        omit it. Valid on proposed, confirmed, and discarded cuts alike. Moving
+        borders keeps the same cut id and invalidates panels/previews tied to
+        that cut; `cuts.json` is updated automatically when the status
+        becomes/leaves confirmed.
         """
         candidate = _find_candidate(state, cut_id)
         old_status = candidate["status"]
