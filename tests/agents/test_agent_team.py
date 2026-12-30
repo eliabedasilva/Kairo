@@ -14,7 +14,6 @@ import kairo.agents.agent_team as tmod
 import kairo.agents.agent_transcript as rmod
 from kairo.agents.agent_team import (
     AUTONOMOUS_MODE_DIRECTIVE,
-    AUTONOMOUS_TOOL_CALL_LIMIT,
     OPENING_ASSISTANT_MESSAGE_HEADER,
     build_kairo_team,
     detect_autonomous_request,
@@ -30,6 +29,7 @@ from kairo.agents.prompts import (
     PANELS_AGENT_NAME,
     TRANSCRIPT_REVIEW_AGENT_NAME,
 )
+from kairo.config.settings import Settings
 
 
 def _write_transcript(path: Path, count: int = 8) -> list[dict]:
@@ -43,6 +43,11 @@ def _write_transcript(path: Path, count: int = 8) -> list[dict]:
     ]
     path.write_text(json.dumps(segments, ensure_ascii=False, indent=2), encoding="utf-8")
     return segments
+
+
+@pytest.fixture(autouse=True)
+def _isolated_settings(monkeypatch):
+    monkeypatch.setattr(tmod, "load_settings", lambda: Settings())
 
 
 def _stub_models(monkeypatch) -> None:
@@ -414,6 +419,9 @@ def test_autonomous_turn_refreshes_members_between_stages_in_the_same_run(
     tmp_path: Path, monkeypatch
 ):
     _stub_models(monkeypatch)
+    monkeypatch.setattr(
+        tmod, "load_settings", lambda: Settings(autonomous_tool_call_limit=6)
+    )
     source = tmp_path / "clip.json"
     _write_transcript(source, count=8)
 
@@ -422,7 +430,7 @@ def test_autonomous_turn_refreshes_members_between_stages_in_the_same_run(
         # delegations in this turn reuse those same Agent instances.
         resolved = self.members(team=self) if callable(self.members) else self.members
         by_name = {m.name: m for m in resolved}
-        assert self.tool_call_limit == AUTONOMOUS_TOOL_CALL_LIMIT
+        assert self.tool_call_limit == 6
         assert getattr(self, "_kairo_autonomous_mode", False) is True
 
         review = by_name[TRANSCRIPT_REVIEW_AGENT_NAME]

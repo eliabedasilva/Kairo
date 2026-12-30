@@ -159,6 +159,7 @@ class SettingsUpdate(BaseModel):
     render_candidate_count: Any
     render_preview_size: Any
     max_video_seconds: Any
+    autonomous_tool_call_limit: Any = None
     llm_provider: Any
     ollama_model: Any
     openrouter_model: Any
@@ -183,6 +184,7 @@ class ConnectionTestRequest(BaseModel):
     render_candidate_count: Any = None
     render_preview_size: Any = None
     max_video_seconds: Any = None
+    autonomous_tool_call_limit: Any = None
     llm_provider: Any = None
     ollama_model: Any = None
     openrouter_model: Any = None

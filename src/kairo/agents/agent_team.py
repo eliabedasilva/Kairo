@@ -33,6 +33,7 @@ from kairo.agents.prompts import (
     TRANSCRIPT_REVIEW_AGENT_NAME,
 )
 from kairo.config.providers import build_model
+from kairo.config.settings import DEFAULT_AUTONOMOUS_TOOL_CALL_LIMIT, load_settings
 from kairo.render.invalidation import (
     DownstreamPaths,
     downstream_paths_for_transcript,
@@ -50,7 +51,7 @@ __all__ = [
     "run_team_turn",
 ]
 
-AUTONOMOUS_TOOL_CALL_LIMIT = 4
+AUTONOMOUS_TOOL_CALL_LIMIT = DEFAULT_AUTONOMOUS_TOOL_CALL_LIMIT
 
 OPENING_ASSISTANT_MESSAGE_HEADER = (
     "OPENING ASSISTANT MESSAGE SHOWN IN THE CHAT (authoritative conversation "
@@ -476,10 +477,10 @@ def run_team_turn(
     """Execute one chat turn (reusing `team` when provided) and return reply + state.
 
     In AUTONOMOUS MODE the coordinator gets a bounded tool-call budget for the
-    turn (restored afterwards) so it performs each stage once instead of
-    retrying in a loop. Provider failures (for example HTTP 429) are surfaced as
-    a clear RuntimeError after the current state is preserved; completed stages
-    are never repeated automatically.
+    turn from `settings.autonomous_tool_call_limit` (restored afterwards) so it
+    performs each stage once instead of retrying in a loop. Provider failures
+    (for example HTTP 429) are surfaced as a clear RuntimeError after the current
+    state is preserved; completed stages are never repeated automatically.
     """
     cleaned_message = str(message or "").strip()
     if not cleaned_message:
@@ -509,7 +510,7 @@ def run_team_turn(
     previous_tool_call_limit = getattr(active_team, "tool_call_limit", None)
     active_team._kairo_autonomous_mode = autonomous
     if autonomous:
-        active_team.tool_call_limit = AUTONOMOUS_TOOL_CALL_LIMIT
+        active_team.tool_call_limit = load_settings().autonomous_tool_call_limit
     state_before = load_team_state(
         transcript_path,
         suggestions_path=suggestions_path,

@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from kairo.config.settings import (
+    DEFAULT_AUTONOMOUS_TOOL_CALL_LIMIT,
     DEFAULT_GOOGLE_MODEL,
     DEFAULT_LANGUAGE,
     DEFAULT_LLM_PROVIDER,
@@ -42,6 +43,7 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     monkeypatch.delenv("KAIRO_RENDER_CANDIDATE_COUNT", raising=False)
     monkeypatch.delenv("KAIRO_RENDER_PREVIEW_SIZE", raising=False)
     monkeypatch.delenv("KAIRO_MAX_VIDEO_SECONDS", raising=False)
+    monkeypatch.delenv("KAIRO_AUTONOMOUS_TOOL_CALL_LIMIT", raising=False)
     cfg = load_settings(tmp_path / "missing.json")
     assert cfg.transcribe_provider == DEFAULT_TRANSCRIBE_PROVIDER
     assert cfg.whisper_model == DEFAULT_WHISPER_MODEL
@@ -55,6 +57,18 @@ def test_load_settings_defaults_when_file_missing(tmp_path: Path, monkeypatch):
     assert cfg.render_candidate_count == DEFAULT_RENDER_CANDIDATE_COUNT == 5
     assert cfg.render_preview_size == DEFAULT_RENDER_PREVIEW_SIZE == 540
     assert cfg.max_video_seconds == DEFAULT_MAX_VIDEO_SECONDS == 600
+    assert cfg.autonomous_tool_call_limit == DEFAULT_AUTONOMOUS_TOOL_CALL_LIMIT == 4
+
+
+def test_autonomous_tool_call_limit_follows_env_and_file_precedence(
+    tmp_path: Path, monkeypatch
+):
+    monkeypatch.setenv("KAIRO_AUTONOMOUS_TOOL_CALL_LIMIT", "6")
+    assert load_settings(tmp_path / "missing.json").autonomous_tool_call_limit == 6
+
+    settings_file = tmp_path / "settings.json"
+    save_settings(Settings(autonomous_tool_call_limit=3), path=settings_file)
+    assert load_settings(settings_file).autonomous_tool_call_limit == 3
 
 
 def test_max_video_seconds_follows_env_and_file_precedence(
@@ -124,6 +138,7 @@ def _values(**overrides):
         "render_candidate_count": 5,
         "render_preview_size": 540,
         "max_video_seconds": 300,
+        "autonomous_tool_call_limit": 4,
         "llm_provider": "openrouter",
         "ollama_model": "gpt-oss:120b-cloud",
         "openrouter_model": "baidu/ernie-5.5-flash-preview:free",
@@ -145,6 +160,8 @@ def _values(**overrides):
         ("render_preview_size", 2000),
         ("max_video_seconds", 0),
         ("max_video_seconds", 601),
+        ("autonomous_tool_call_limit", 0),
+        ("autonomous_tool_call_limit", 11),
         ("whisper_model", ""),
         ("google_model", ""),
     ],
