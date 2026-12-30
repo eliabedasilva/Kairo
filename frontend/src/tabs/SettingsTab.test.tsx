@@ -83,9 +83,44 @@ describe("SettingsTab", () => {
     expect(await screen.findByText("Settings saved.")).toBeTruthy();
     expect(putBody).toMatchObject({
       render_candidate_count: 3,
+      autonomous_tool_call_limit: 4,
       clear_keys: [],
     });
     expect(putBody).not.toHaveProperty("openrouter_api_key");
+  });
+
+  it("saves the autonomous tool call limit and blocks values outside 1 to 10", async () => {
+    let putBody: Record<string, unknown> | null = null;
+    stubFetch((url, init) => {
+      if (!init || init.method === undefined) {
+        return jsonResponse(settingsResponse);
+      }
+      putBody = JSON.parse(String(init.body));
+      return jsonResponse({
+        ...settingsResponse,
+        settings: { ...defaultSettings, autonomous_tool_call_limit: 6 },
+      });
+    });
+
+    await renderLoaded();
+    const input = screen.getByLabelText("Autonomous tool call limit");
+    expect((input as HTMLInputElement).value).toBe("4");
+    expect(
+      screen.getByText(/Maximum coordinator delegations per autonomous turn/),
+    ).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "11" } });
+    expect(screen.getByText("Use a whole number from 1 to 10.")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Save settings" }),
+    ).toHaveProperty("disabled", true);
+
+    fireEvent.change(input, { target: { value: "6" } });
+    expect(screen.queryByText("Use a whole number from 1 to 10.")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+
+    expect(await screen.findByText("Settings saved.")).toBeTruthy();
+    expect(putBody).toMatchObject({ autonomous_tool_call_limit: 6 });
   });
 
   it("accepts 10 candidate frames and blocks values above it", async () => {

@@ -85,6 +85,14 @@ export function validateSettings(values: SettingsValues): FieldErrors {
   if (!Number.isInteger(seconds) || seconds < 1 || seconds > 600) {
     errors.max_video_seconds = "Use a whole number from 1 to 600.";
   }
+  const autonomousLimit = values.autonomous_tool_call_limit;
+  if (
+    !Number.isInteger(autonomousLimit) ||
+    autonomousLimit < 1 ||
+    autonomousLimit > 10
+  ) {
+    errors.autonomous_tool_call_limit = "Use a whole number from 1 to 10.";
+  }
   return errors;
 }
 
@@ -359,7 +367,7 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
           )}
         </div>
         <p className="muted">
-          Providers, models, and render options for this local run.
+          Providers, models, render options, and agent limits for this local run.
         </p>
       </div>
 
@@ -516,6 +524,20 @@ export default function SettingsTab({ onDirtyChange }: SettingsTabProps) {
             hint="Whisper language code, such as en or pt."
             error={errors.language}
             onChange={(value) => update("language", value)}
+          />
+        </fieldset>
+
+        <fieldset>
+          <legend>Agents</legend>
+          <NumberField
+            id="autonomous_tool_call_limit"
+            label="Autonomous tool call limit"
+            value={form.autonomous_tool_call_limit}
+            min={1}
+            max={10}
+            hint="Maximum coordinator delegations per autonomous turn. Review → cuts → panels uses 3; 4 leaves one spare."
+            error={errors.autonomous_tool_call_limit}
+            onChange={(value) => update("autonomous_tool_call_limit", value)}
           />
         </fieldset>
 
