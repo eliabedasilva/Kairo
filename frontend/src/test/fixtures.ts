@@ -15,6 +15,7 @@ export const defaultSettings: SettingsValues = {
   render_candidate_count: 5,
   render_preview_size: 540,
   max_video_seconds: 300,
+  autonomous_tool_call_limit: 4,
   llm_provider: "openrouter",
   ollama_model: "gpt-oss:120b-cloud",
   openrouter_model: "baidu/ernie-5.5-flash-preview:free",

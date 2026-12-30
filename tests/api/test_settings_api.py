@@ -16,6 +16,7 @@ def payload(**overrides):
         "render_candidate_count": 5,
         "render_preview_size": 540,
         "max_video_seconds": 300,
+        "autonomous_tool_call_limit": 4,
         "llm_provider": "openrouter",
         "ollama_model": "gpt-oss:120b-cloud",
         "openrouter_model": "baidu/ernie-5.5-flash-preview:free",
@@ -64,8 +65,26 @@ def test_put_settings_persists_full_payload_and_masks_key(api):
     }
     stored = json.loads(api.settings_path.read_text(encoding="utf-8"))
     assert stored["render_candidate_count"] == 3
+    assert stored["autonomous_tool_call_limit"] == 4
     assert stored["llm_provider"] == "ollama"
     assert stored["openrouter_api_key"] == "saved-secret"
+
+
+def test_put_settings_round_trips_autonomous_tool_call_limit_and_allows_omission(api):
+    saved = api.client.put(
+        "/api/settings", json=payload(autonomous_tool_call_limit=7)
+    )
+    assert saved.status_code == 200
+    assert saved.json()["settings"]["autonomous_tool_call_limit"] == 7
+    stored = json.loads(api.settings_path.read_text(encoding="utf-8"))
+    assert stored["autonomous_tool_call_limit"] == 7
+
+    # Older clients that omit the new field keep the saved value.
+    omitted = payload()
+    omitted.pop("autonomous_tool_call_limit")
+    response = api.client.put("/api/settings", json=omitted)
+    assert response.status_code == 200
+    assert response.json()["settings"]["autonomous_tool_call_limit"] == 7
 
 
 def test_put_settings_saves_google_provider_and_masks_key(api):
@@ -127,6 +146,8 @@ def test_put_settings_empty_key_keeps_stored_and_clear_removes(api):
         {"render_candidate_count": 11},
         {"render_preview_size": 0},
         {"max_video_seconds": 601},
+        {"autonomous_tool_call_limit": 0},
+        {"autonomous_tool_call_limit": 11},
         {"whisper_model": ""},
     ],
 )

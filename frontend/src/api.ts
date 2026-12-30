@@ -9,6 +9,7 @@ export interface SettingsValues {
   render_candidate_count: number;
   render_preview_size: number;
   max_video_seconds: number;
+  autonomous_tool_call_limit: number;
   llm_provider: LlmProvider;
   ollama_model: string;
   openrouter_model: string;

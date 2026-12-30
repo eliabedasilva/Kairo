@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 import kairo.agents.agent_panels as pmod
+from kairo.agents.agent_find import build_find_tools
 from kairo.agents.agent_panels import (
     PANELS_COUNT,
     build_panels_agent,
@@ -151,8 +152,10 @@ def test_write_panels_guardrails_and_replacement_in_any_status(tmp_path: Path):
     _write_cuts(cuts)
     tools, _context = build_panels_tools(source, cuts, candidates, panels)
 
-    with pytest.raises(ValueError, match="unknown cut_id"):
-        _write_panels(tools, cut_id="C99")
+    unknown_cut = _write_panels(tools, cut_id="C99")
+    assert "not a finalized cut" in unknown_cut
+    missing_cut = _write_panels(tools, cut_id="")
+    assert "cut_id is required" in missing_cut
     with pytest.raises(ValueError, match="reason must not be empty"):
         _write_panels(tools, reason="   ")
     with pytest.raises(ValueError, match="status must be"):
@@ -165,10 +168,12 @@ def test_write_panels_guardrails_and_replacement_in_any_status(tmp_path: Path):
         _write_panels(
             tools, panel_ranges=[[1, 0], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6]]
         )
-    with pytest.raises(ValueError, match="outside cut C1"):
-        _write_panels(
-            tools, panel_ranges=[[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [8, 8]]
-        )
+    outside = _write_panels(
+        tools, panel_ranges=[[0, 0], [1, 1], [2, 2], [3, 3], [4, 4], [8, 8]]
+    )
+    assert "outside cut C1" in outside
+    assert "expand" in outside
+    assert _load(candidates) == []
     with pytest.raises(ValueError, match="ordered and non-overlapping"):
         _write_panels(
             tools, panel_ranges=[[0, 1], [1, 2], [3, 3], [4, 4], [5, 5], [6, 6]]
@@ -256,8 +261,14 @@ def test_edit_panel_works_in_any_status_and_updates_panels_json(tmp_path: Path):
         tools["edit_panel"]("C1", 7, "bad index", start_segment=6, end_segment=6)
     with pytest.raises(ValueError, match="ordered and non-overlapping"):
         tools["edit_panel"]("C1", 6, "overlaps P5", start_segment=5, end_segment=7)
-    with pytest.raises(ValueError, match="provide start_segment"):
-        tools["edit_panel"]("C1", 6, "nothing to change")
+    no_changes = tools["edit_panel"]("C1", 6, "nothing to change")
+    assert "provide start_segment, end_segment, or status" in no_changes
+    missing_panel = tools["edit_panel"]("C1", reason="missing index")
+    assert "panel_index is required" in missing_panel
+    missing_cut = tools["edit_panel"](panel_index=6, reason="missing cut")
+    assert "cut_id is required" in missing_cut
+    outside = tools["edit_panel"]("C1", 6, "outside", start_segment=6, end_segment=8)
+    assert "outside cut C1" in outside
     with pytest.raises(ValueError, match="status must be"):
         tools["edit_panel"]("C1", 6, "bad status", status="maybe")
 
@@ -274,8 +285,10 @@ def test_delete_panels_any_status_removes_grid_and_updates_panels_json(tmp_path:
     assert "Deleted panels for C1" in msg
     assert _load(candidates) == []
     assert _load(panels) == []
-    with pytest.raises(ValueError, match="no panel candidate exists"):
-        tools["delete_panels"]("C1", "already gone")
+    again = tools["delete_panels"]("C1", "already gone")
+    assert "nothing to delete" in again
+    no_id = tools["delete_panels"](reason="missing id")
+    assert "cut_id is required" in no_id
 
 
 def test_write_panels_confirmed_persists_ordered_panels_json(tmp_path: Path):
@@ -347,6 +360,63 @@ def test_reviewed_transcript_is_preferred_and_deleted_segments_are_handled(
     assert p3["text"] == "short line number 2 here short line number 4 here"
 
 
+def test_panels_tools_and_agent_see_cuts_written_after_build(tmp_path: Path, monkeypatch):
+    from agno.models.ollama import Ollama
+
+    source, cuts, candidates, panels = _paths(tmp_path)
+    _write_transcript(source)
+    monkeypatch.setattr(
+        pmod,
+        "build_model",
+        lambda provider=None, model_id=None: Ollama(id="fake-model"),
+    )
+    agent = build_panels_agent(source, cuts, candidates, panels)
+    assert agent.pre_hooks
+    assert "No finalized cuts exist in cuts.json yet." in (agent.additional_context or "")
+
+    find_tools, _ = build_find_tools(
+        source, tmp_path / "raw.candidates.json", cuts
+    )
+    find_tools["write_cut"](
+        0, 7, "Main", "short line number 0 here", "arc", "confirmed", "ok", [0, 7]
+    )
+
+    for hook in agent.pre_hooks:
+        hook(agent=agent)
+    context = agent.additional_context or ""
+    assert "Cut C1 [segments 0-7]" in context
+    assert "No finalized cuts exist in cuts.json yet." not in context
+
+    agent_tools = {t.__name__: t for t in agent.tools}
+    saved = agent_tools["write_panels"](
+        "C1",
+        _default_ranges(),
+        "confirmed",
+        "confirmed after cut was written",
+        "six beats",
+    )
+    assert "Saved 6 panels for C1" in saved
+    assert len(_load(panels)) == 1
+
+
+def test_panels_tools_built_before_cuts_reload_cuts_on_write(tmp_path: Path):
+    source, cuts, candidates, panels = _paths(tmp_path)
+    _write_transcript(source)
+    panel_tools, context = build_panels_tools(source, cuts, candidates, panels)
+    assert "No finalized cuts exist in cuts.json yet." in context
+    missing = _write_panels(panel_tools)
+    assert "confirm cuts with the Find Agent" in missing
+
+    find_tools, _ = build_find_tools(source, tmp_path / "other.candidates.json", cuts)
+    find_tools["write_cut"](
+        0, 7, "Main", "short line number 0 here", "arc", "confirmed", "ok", [0, 7]
+    )
+
+    saved = _write_panels(panel_tools, status="proposed", reason="fresh cuts")
+    assert "Saved 6 panels for C1" in saved
+    assert len(_load(candidates)) == 1
+
+
 def test_build_panels_agent_wires_prompts_context_and_tools(tmp_path: Path, monkeypatch):
     from agno.models.ollama import Ollama
 
@@ -385,15 +455,15 @@ def test_build_panels_tools_allows_missing_or_empty_cuts_and_tools_fail_fast(
     tools_missing, ctx_missing = build_panels_tools(source, cuts, candidates, panels)
     assert "No finalized cuts exist in cuts.json yet." in ctx_missing
     assert "Cuts with panel candidates: 0/0" in ctx_missing
-    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
-        _write_panels(tools_missing)
-    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
-        tools_missing["edit_panel"]("C1", 1, "why", status="confirmed")
-    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
-        tools_missing["delete_panels"]("C1", "why")
+    missing = _write_panels(tools_missing)
+    assert "confirm cuts with the Find Agent" in missing
+    edit_missing = tools_missing["edit_panel"]("C1", 1, "why", status="confirmed")
+    assert "confirm cuts with the Find Agent" in edit_missing
+    delete_missing = tools_missing["delete_panels"]("C1", "why")
+    assert "nothing to delete" in delete_missing
 
     cuts.write_text("[]", encoding="utf-8")
     tools_empty, ctx_empty = build_panels_tools(source, cuts, candidates, panels)
     assert "No finalized cuts exist in cuts.json yet." in ctx_empty
-    with pytest.raises(ValueError, match="no finalized cuts exist in cuts\\.json"):
-        _write_panels(tools_empty)
+    empty = _write_panels(tools_empty)
+    assert "confirm cuts with the Find Agent" in empty

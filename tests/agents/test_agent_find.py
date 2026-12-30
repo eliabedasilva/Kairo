@@ -118,8 +118,9 @@ def test_write_cut_guardrails(tmp_path: Path):
         _write_cut(tools, reason="  ")
 
     _write_cut(tools)
-    with pytest.raises(ValueError, match="same range already exists"):
-        _write_cut(tools, title="t2", hook="h2", why="w2")
+    duplicate = _write_cut(tools, title="t2", hook="h2", why="w2")
+    assert "already exists as C1" in duplicate
+    assert len(_load(candidates)) == 1
 
 
 def test_write_cut_candidate_limit(tmp_path: Path):
@@ -141,8 +142,9 @@ def test_write_cut_candidate_limit(tmp_path: Path):
             title=f"t{idx}",
             evidence=[idx],
         )
-    with pytest.raises(ValueError, match="candidate limit reached"):
-        _write_cut(tools, start_segment=6, end_segment=11, title="extra", evidence=[6])
+    limited = _write_cut(tools, start_segment=6, end_segment=11, title="extra", evidence=[6])
+    assert "candidate limit" in limited
+    assert len(_load(candidates)) == FIND_MAX_CANDIDATES
 
 
 def test_overlapping_ranges_are_allowed(tmp_path: Path):
@@ -211,11 +213,16 @@ def test_edit_cut_guardrails(tmp_path: Path):
     tools, _context = build_find_tools(source, candidates, cuts)
     _write_cut(tools)
 
-    with pytest.raises(ValueError, match="unknown cut_id"):
-        tools["edit_cut"]("C99", reason="missing")
-    with pytest.raises(ValueError, match="another candidate already uses this range"):
-        _write_cut(tools, start_segment=2, end_segment=7, title="B", evidence=[2])
-        tools["edit_cut"]("C1", reason="duplicate", start_segment=2, end_segment=7)
+    missing = tools["edit_cut"]("C99", reason="missing")
+    assert "does not exist" in missing
+    missing_id = tools["edit_cut"](reason="missing id")
+    assert "cut_id is required" in missing_id
+    _write_cut(tools, start_segment=2, end_segment=7, title="B", evidence=[2])
+    duplicate = tools["edit_cut"](
+        "C1", reason="duplicate", start_segment=2, end_segment=7
+    )
+    assert "already used by C2" in duplicate
+    assert _load(candidates)[0]["end_segment"] == 5
     with pytest.raises(ValueError, match="reason must not be empty"):
         tools["edit_cut"]("C1", reason="  ", status="confirmed")
     with pytest.raises(ValueError, match="status must be"):
@@ -233,8 +240,10 @@ def test_delete_cut_any_status_removes_candidate_and_updates_cuts(tmp_path: Path
     assert "Deleted C1" in msg
     assert _load(candidates) == []
     assert _load(cuts) == []
-    with pytest.raises(ValueError, match="unknown cut_id"):
-        tools["delete_cut"]("C1", "already gone")
+    again = tools["delete_cut"]("C1", "already gone")
+    assert "nothing to delete" in again
+    no_id = tools["delete_cut"](reason="missing id")
+    assert "cut_id is required" in no_id
 
 
 def test_stateless_rebuild_rehydrates_without_duplicates(tmp_path: Path):
@@ -289,6 +298,49 @@ def test_disallowed_state_modification_in_context_is_updated(tmp_path: Path):
     assert "edit_cut" in context
     assert "delete_cut" in context
     assert "propose_cut" not in context
+
+
+def test_find_agent_pre_hook_and_tools_see_state_written_after_build(
+    tmp_path: Path, monkeypatch
+):
+    from agno.models.ollama import Ollama
+
+    source, candidates, cuts = _paths(tmp_path)
+    original = _write_transcript(source)
+    monkeypatch.setattr(
+        fmod,
+        "build_model",
+        lambda provider=None, model_id=None: Ollama(id="fake-model"),
+    )
+    agent = build_find_agent(source, candidates, cuts)
+    assert agent.pre_hooks
+    assert "No cuts exist yet." in (agent.additional_context or "")
+
+    reviewed = [dict(seg) for seg in original]
+    reviewed[0]["text"] = "edited zero"
+    (tmp_path / "reviewed.json").write_text(
+        json.dumps(reviewed, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    other_tools, _ = build_find_tools(source, candidates, cuts)
+    other_tools["write_cut"](
+        0, 7, "Fresh", "edited zero", "arc", "confirmed", "ok", [0, 7]
+    )
+
+    for hook in agent.pre_hooks:
+        hook(agent=agent)
+    context = agent.additional_context or ""
+    assert "C1 | segments 0-7" in context
+    assert "status=confirmed" in context
+    assert "edited zero" in context
+
+    agent_tools = {t.__name__: t for t in agent.tools}
+    duplicate = agent_tools["write_cut"](
+        0, 7, "Dup", "x", "y", "proposed", "duplicate"
+    )
+    assert "already exists as C1" in duplicate
+    saved = _load(candidates)
+    assert len(saved) == 1
+    assert "edited zero" in saved[0]["text"]
 
 
 def test_build_find_agent_wires_prompts_context_and_tools(tmp_path: Path, monkeypatch):

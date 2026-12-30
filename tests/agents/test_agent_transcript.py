@@ -111,16 +111,26 @@ def test_write_suggestion_enforces_guardrails(tmp_path: Path):
         tools["write_suggestion"](99, "texto", "reason")
     with pytest.raises(ValueError, match="proposed_text must not be empty"):
         tools["write_suggestion"](0, "   ", "reason")
-    with pytest.raises(ValueError, match="identical"):
-        tools["write_suggestion"](
-            0,
-            "olá tudo bem? olá tudo bem? olá tudo bem?",
-            "no-op",
-        )
+    identical = tools["write_suggestion"](
+        0,
+        "olá tudo bem? olá tudo bem? olá tudo bem?",
+        "no-op",
+    )
+    assert "No change needed" in identical
+    assert _load(suggestions) == []
     with pytest.raises(ValueError, match="reason must not be empty"):
         tools["write_suggestion"](0, "olá tudo bem?", "  ")
     with pytest.raises(ValueError, match="reason must not be empty"):
         tools["write_suggestion"](2, None, "  ")
+
+    first = tools["write_suggestion"](1, "Foi quando decidi hackear você.", "loanword")
+    assert "Proposed edit S1" in first
+    duplicate = tools["write_suggestion"](
+        1, "Foi quando decidi hackear você.", "same edit again"
+    )
+    assert "No new suggestion needed" in duplicate
+    assert "S1" in duplicate
+    assert len(_load(suggestions)) == 1
 
 
 def test_edit_suggestion_applies_rejects_and_adjusts_in_any_status(tmp_path: Path):
@@ -160,10 +170,13 @@ def test_edit_suggestion_applies_delete_and_guardrails(tmp_path: Path):
     assert _load(reviewed)[1]["start"] == 2.4
     assert _load(reviewed)[2]["start"] == 8.0
 
-    with pytest.raises(ValueError, match="unknown suggestion_id"):
-        tools["edit_suggestion"]("S999", status="applied")
+    unknown = tools["edit_suggestion"]("S999", status="applied")
+    assert "does not exist" in unknown
     with pytest.raises(ValueError, match="status must be"):
         tools["edit_suggestion"]("S1", status="maybe")
+    repeated = tools["edit_suggestion"]("S1", status="applied")
+    assert "no further transcript change was needed" in repeated
+    assert len(_load(reviewed)) == 3
     with pytest.raises(ValueError, match="cannot delete the last remaining"):
         source_one = tmp_path / "one.json"
         source_one.write_text(
@@ -234,15 +247,17 @@ def test_direct_write_and_delete_guardrails(tmp_path: Path):
         tools["write_segment"](99, "texto", "reason")
     with pytest.raises(ValueError, match="text must not be empty"):
         tools["write_segment"](0, "   ", "reason")
-    with pytest.raises(ValueError, match="identical"):
-        tools["write_segment"](
-            0, "olá tudo bem? olá tudo bem? olá tudo bem?", "no-op"
-        )
+    identical = tools["write_segment"](
+        0, "olá tudo bem? olá tudo bem? olá tudo bem?", "no-op"
+    )
+    assert "No change needed" in identical
     with pytest.raises(ValueError, match="reason must not be empty"):
         tools["write_segment"](0, "novo", " ")
-    with pytest.raises(ValueError, match="was already deleted"):
-        tools["delete_segment"](2, "first")
-        tools["delete_segment"](2, "second")
+    tools["delete_segment"](2, "first")
+    again = tools["delete_segment"](2, "second")
+    assert "was already deleted" in again
+    deleted_suggestion = tools["write_suggestion"](2, None, "propose on deleted")
+    assert "was already deleted" in deleted_suggestion
 
     source_one = tmp_path / "one.json"
     source_one.write_text(
@@ -315,6 +330,41 @@ def test_format_numbered_transcript_keeps_stable_ids_with_gaps():
     assert "[segment_id=0] (0.00s - 1.00s): primeira" in formatted
     assert "[segment_id=2] (3.00s - 4.00s): terceira" in formatted
     assert "[segment_id=1]" not in formatted
+
+
+def test_transcript_agent_pre_hook_and_tools_see_external_changes(
+    tmp_path: Path, monkeypatch
+):
+    from agno.models.ollama import Ollama
+
+    source, suggestions, reviewed = _paths(tmp_path)
+    _write_sample_transcript(source)
+    monkeypatch.setattr(
+        atmod,
+        "build_model",
+        lambda provider=None, model_id=None: Ollama(id="fake-model"),
+    )
+    agent = build_transcript_review_agent(source, suggestions, reviewed)
+    assert agent.pre_hooks
+    assert "No suggestions exist yet." in (agent.additional_context or "")
+
+    other_tools, _ = build_transcript_tools(source, suggestions, reviewed)
+    other_tools["write_suggestion"](1, "Foi quando decidi hackear você.", "loanword")
+    other_tools["edit_suggestion"]("S1", status="applied")
+
+    for hook in agent.pre_hooks:
+        hook(agent=agent)
+    context = agent.additional_context or ""
+    assert "S1 | segment_id=1" in context
+    assert "status=applied" in context
+    assert "Foi quando decidi hackear você." in context
+
+    agent_tools = {t.__name__: t for t in agent.tools}
+    repeated = agent_tools["write_suggestion"](
+        1, "Foi quando decidi hackear você.", "same edit"
+    )
+    assert "No change needed" in repeated
+    assert len(_load(suggestions)) == 1
 
 
 def test_build_transcript_review_agent_wires_prompts_context_and_tools(

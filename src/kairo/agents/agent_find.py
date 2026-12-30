@@ -149,12 +149,12 @@ def _require_status(value: object) -> str:
     return cleaned
 
 
-def _find_candidate(state: _FindState, cut_id: str) -> dict:
+def _find_candidate(state: _FindState, cut_id: str) -> dict | None:
     cleaned = str(cut_id or "").strip()
     for candidate in state.candidates:
         if candidate["id"] == cleaned:
             return candidate
-    raise ValueError(f"unknown cut_id: {cut_id}")
+    return None
 
 
 def _next_cut_id(state: _FindState) -> str:
@@ -188,15 +188,46 @@ def _cut_fields(state: _FindState, ids: list[int]) -> dict:
     return {"start": float(first["start"]), "end": float(last["end"]), "text": text}
 
 
-def _duplicate_range(
+def _find_duplicate_range(
     state: _FindState, start_segment: int, end_segment: int, exclude_id: str | None = None
-) -> bool:
-    return any(
-        c["start_segment"] == start_segment
-        and c["end_segment"] == end_segment
-        and c["id"] != exclude_id
-        for c in state.candidates
+) -> dict | None:
+    for candidate in state.candidates:
+        if (
+            candidate["start_segment"] == start_segment
+            and candidate["end_segment"] == end_segment
+            and candidate["id"] != exclude_id
+        ):
+            return candidate
+    return None
+
+
+def _read_find_state(
+    transcript_path: Path,
+    candidates_path: str | Path | None,
+    cuts_path: str | Path | None,
+    downstream_paths: DownstreamPaths | None,
+) -> tuple[_FindState, bool]:
+    """Load the cut state from persisted artifacts (fresh read)."""
+    source_path = Path(transcript_path)
+    original = load_transcript_file(source_path)
+    resolved = resolve_transcript_path(source_path)
+    reviewed = original if resolved == source_path else load_transcript_file(resolved)
+    cand_path, cuts_path_resolved = _find_artifact_paths(
+        source_path, candidates_path, cuts_path
     )
+    has_state = cand_path.is_file()
+    candidates = _load_candidates(cand_path) if has_state else []
+    downstream = downstream_paths or downstream_paths_for_transcript(source_path)
+    state = _FindState(
+        segments=rehydrate_segments(original, reviewed),
+        valid_ids=set(range(len(original))),
+        candidates_path=cand_path,
+        cuts_path=cuts_path_resolved,
+        downstream_paths=downstream,
+        candidates=candidates,
+        finalized=any(c["status"] == "confirmed" for c in candidates),
+    )
+    return state, has_state
 
 
 def _validate_evidence(evidence: object, ids: list[int]) -> list[int]:
@@ -271,29 +302,25 @@ def build_find_tools(
     rebuilt on every message. Confirmed cuts are written to `cuts.json`
     automatically and downstream artifacts of modified cuts are invalidated.
     """
-    source_path = Path(transcript_path)
-    original = load_transcript_file(source_path)
-    resolved = resolve_transcript_path(source_path)
-    reviewed = original if resolved == source_path else load_transcript_file(resolved)
-
-    cand_path, cuts_path_resolved = _find_artifact_paths(source_path, candidates_path, cuts_path)
-    has_state = cand_path.is_file()
-    candidates = _load_candidates(cand_path) if has_state else []
-    downstream = downstream_paths or downstream_paths_for_transcript(source_path)
-
-    state = _FindState(
-        segments=rehydrate_segments(original, reviewed),
-        valid_ids=set(range(len(original))),
-        candidates_path=cand_path,
-        cuts_path=cuts_path_resolved,
-        downstream_paths=downstream,
-        candidates=candidates,
-        finalized=any(c["status"] == "confirmed" for c in candidates),
+    downstream = downstream_paths or downstream_paths_for_transcript(
+        Path(transcript_path)
+    )
+    state, has_state = _read_find_state(
+        Path(transcript_path), candidates_path, cuts_path, downstream
     )
     if not has_state:
         _persist_candidates(state)
     if not state.cuts_path.is_file():
         _write_json(state.cuts_path, [])
+
+    def _refresh_state() -> None:
+        fresh, _has = _read_find_state(
+            Path(transcript_path), candidates_path, cuts_path, downstream
+        )
+        state.segments = fresh.segments
+        state.valid_ids = fresh.valid_ids
+        state.candidates = fresh.candidates
+        state.finalized = fresh.finalized
 
     def _persisted_cuts_table() -> str:
         return format_cuts_table(_load_candidates(state.candidates_path), state.segments)
@@ -326,7 +353,9 @@ def build_find_tools(
         WHEN NOT TO USE:
         - Never invent a quote, timestamp, or arc; `evidence` must list segment_ids
           inside the range that prove the story arc.
-        - Never exceed the candidate limit or duplicate an existing range.
+        - Never exceed the candidate limit or duplicate an existing range: a
+          duplicate range returns the existing cut id with a clear message and
+          creates nothing, so do not retry it — use `edit_cut` instead.
 
         Args:
             start_segment: Stable segment_id where the cut starts.
@@ -339,11 +368,21 @@ def build_find_tools(
             evidence: segment_ids inside the range that prove the arc; defaults
                 to every active segment in the range when omitted.
         """
+        _refresh_state()
         ids = _range_ids(state, start_segment, end_segment)
+        duplicate = _find_duplicate_range(state, start_segment, end_segment)
+        if duplicate is not None:
+            return (
+                f"A cut with segments {start_segment}-{end_segment} already exists "
+                f"as {duplicate['id']}; use edit_cut on {duplicate['id']} instead of "
+                f"creating a duplicate.\n\n{_persisted_cuts_table()}"
+            )
         if len(state.candidates) >= FIND_MAX_CANDIDATES:
-            raise ValueError(f"candidate limit reached ({FIND_MAX_CANDIDATES})")
-        if _duplicate_range(state, start_segment, end_segment):
-            raise ValueError("a candidate with the same range already exists")
+            return (
+                f"No new cut was created: the candidate limit ({FIND_MAX_CANDIDATES}) "
+                f"was reached. Edit or delete an existing cut instead.\n\n"
+                f"{_persisted_cuts_table()}"
+            )
         cleaned_title = _require_text(title, "title")
         cleaned_hook = _require_text(hook, "hook")
         cleaned_why = _require_text(why, "why")
@@ -380,8 +419,8 @@ def build_find_tools(
         return message
 
     def edit_cut(
-        cut_id: str,
-        reason: str,
+        cut_id: str | None = None,
+        reason: str = "",
         start_segment: int | None = None,
         end_segment: int | None = None,
         title: str | None = None,
@@ -393,12 +432,28 @@ def build_find_tools(
         """Edit any field or status of a cut, regardless of its current status.
 
         ALWAYS pass the existing `cut_id` explicitly (for example 'C2'); never
-        omit it. Valid on proposed, confirmed, and discarded cuts alike. Moving
-        borders keeps the same cut id and invalidates panels/previews tied to
-        that cut; `cuts.json` is updated automatically when the status
-        becomes/leaves confirmed.
+        omit it. Omitting `cut_id` or using an unknown id returns a clear message
+        with the current table instead of raising. Valid on proposed, confirmed,
+        and discarded cuts alike. Moving borders keeps the same cut id and
+        invalidates panels/previews tied to that cut; `cuts.json` is updated
+        automatically when the status becomes/leaves confirmed. A duplicate range
+        returns a clear message and leaves the cut unchanged.
         """
-        candidate = _find_candidate(state, cut_id)
+        _refresh_state()
+        cleaned_cut_id = str(cut_id or "").strip()
+        if not cleaned_cut_id:
+            return (
+                "cut_id is required: pass the existing cut id (for example 'C1') "
+                "from CANDIDATE STATE; no change was made.\n\n"
+                f"{_persisted_cuts_table()}"
+            )
+        candidate = _find_candidate(state, cleaned_cut_id)
+        if candidate is None:
+            return (
+                f"Cut {cleaned_cut_id} does not exist; use an existing id from "
+                f"CANDIDATE STATE; no change was made.\n\n"
+                f"{_persisted_cuts_table()}"
+            )
         old_status = candidate["status"]
         cleaned_reason = _require_text(reason, "reason")
         range_changed = start_segment is not None or end_segment is not None
@@ -407,8 +462,15 @@ def build_find_tools(
         new_end = candidate["end_segment"] if end_segment is None else end_segment
         if range_changed:
             ids = _range_ids(state, new_start, new_end)
-            if _duplicate_range(state, new_start, new_end, exclude_id=candidate["id"]):
-                raise ValueError("another candidate already uses this range")
+            duplicate = _find_duplicate_range(
+                state, new_start, new_end, exclude_id=candidate["id"]
+            )
+            if duplicate is not None:
+                return (
+                    f"Range {new_start}-{new_end} is already used by "
+                    f"{duplicate['id']}; no change was made to {candidate['id']}.\n\n"
+                    f"{_persisted_cuts_table()}"
+                )
             fields = _cut_fields(state, ids)
             evidence_source: object = evidence if evidence is not None else ids
         else:
@@ -457,9 +519,26 @@ def build_find_tools(
             message += f"\n\n{NEXT_STEP_AFTER_CUTS}"
         return message
 
-    def delete_cut(cut_id: str, reason: str) -> str:
-        """Delete a cut regardless of status and invalidate its downstream artifacts."""
-        candidate = _find_candidate(state, cut_id)
+    def delete_cut(cut_id: str | None = None, reason: str = "") -> str:
+        """Delete a cut regardless of status and invalidate its downstream artifacts.
+
+        Missing/unknown `cut_id` (including deleting an already removed cut) is a
+        safe no-op with a clear message, so repeated calls never raise.
+        """
+        _refresh_state()
+        cleaned_cut_id = str(cut_id or "").strip()
+        if not cleaned_cut_id:
+            return (
+                "cut_id is required: pass the existing cut id (for example 'C1'); "
+                "nothing was deleted.\n\n"
+                f"{_persisted_cuts_table()}"
+            )
+        candidate = _find_candidate(state, cleaned_cut_id)
+        if candidate is None:
+            return (
+                f"No cut {cleaned_cut_id} exists; nothing to delete.\n\n"
+                f"{_persisted_cuts_table()}"
+            )
         _require_text(reason, "reason")
         state.candidates.remove(candidate)
         _persist_and_invalidate({candidate["id"]})
@@ -489,15 +568,25 @@ def build_find_agent(
     """Build the Find Agent for a single chat turn.
 
     Stateless by design: call this again on every user message. The tools reload
-    the cut state from `candidates.json` and `cuts.json`, and the injected
-    context reflects the current state of the run.
+    the cut state from `candidates.json`, `cuts.json`, and the reviewed
+    transcript on every call, and a pre-hook refreshes the injected context
+    before each delegation so a long-lived member never acts on a stale snapshot.
     """
+    source_path = Path(transcript_path)
+    resolved_downstream = downstream_paths or downstream_paths_for_transcript(source_path)
     tools, context = build_find_tools(
         transcript_path,
         candidates_path=candidates_path,
         cuts_path=cuts_path,
-        downstream_paths=downstream_paths,
+        downstream_paths=resolved_downstream,
     )
+
+    def _refresh_context(agent: Agent) -> None:
+        fresh, _has = _read_find_state(
+            source_path, candidates_path, cuts_path, resolved_downstream
+        )
+        agent.additional_context = format_candidate_context(fresh)
+
     return Agent(
         name=FIND_AGENT_NAME,
         role=FIND_AGENT_ROLE,
@@ -505,5 +594,6 @@ def build_find_agent(
         instructions=FIND_AGENT_INSTRUCTIONS,
         additional_context=context,
         tools=[tools["write_cut"], tools["edit_cut"], tools["delete_cut"]],
+        pre_hooks=[_refresh_context],
         telemetry=False,
     )

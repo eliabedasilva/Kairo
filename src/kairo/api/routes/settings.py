@@ -64,6 +64,8 @@ def write_settings(request: Request, payload: SettingsUpdate) -> SettingsRespons
     """Persist the full non-secret payload, keeping untouched secrets."""
     path = _settings_path(request)
     data = payload.model_dump()
+    if data.get("autonomous_tool_call_limit") is None:
+        data.pop("autonomous_tool_call_limit", None)
     clear_keys = data.pop("clear_keys", [])
     secrets = {field: data.pop(field) for field in SECRET_FIELDS if field in data}
 
