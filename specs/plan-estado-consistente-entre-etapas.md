@@ -1,4 +1,4 @@
-# Fase 5 — Estado consistente entre etapas e tools resilientes
+# Fase 4 — Estado consistente entre etapas e tools resilientes
 
 Objetivo da fase: eliminar snapshots antigos entre especialistas em turnos multi-etapa e tornar previsíveis as respostas das tools a chamadas inválidas, reduzindo retries e ruído nos logs sem perder os guardrails.
 
