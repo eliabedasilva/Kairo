@@ -42,7 +42,18 @@
 
 **Definição de concluída:** um pedido autônomo executa revisão, cortes e painéis no mesmo turno com estado fresco, sem erros de snapshot antigo nem tracebacks de validação previsível, e o fluxo padrão continua exigindo aprovação do usuário.
 
-## Fase 5 — Servidor MCP
+## Fase 5 — UI: contraste, previews e agent header dinâmico
+**Objetivo:** corrigir o contraste do tema escuro e elevar a experiência visual do chat e dos Previews com opções de layout, header por agente e tempo decorrido nas respostas.
+
+- [ ] corrigir o contraste dos textos sobre superfícies de destaque no tema escuro (bolha do usuário e botões primários), mantendo legibilidade nos dois temas
+- [ ] apresentar pelo menos três opções visuais para a aba Previews, registrar a escolha do dono e implementar o layout escolhido
+- [ ] dar identidade visual a cada agente no chat (Kairo Team, Transcription Review Agent, Find Agent e Panels Agent) com cor própria e animação de onda enquanto trabalha
+- [ ] mostrar em tempo real qual agente está ativo durante a execução do chat, mantendo o fluxo síncrono atual como fallback
+- [ ] exibir o tempo decorrido ao final de cada resposta do agente e cobrir a fase com testes
+
+**Definição de concluída:** os dois temas têm contraste adequado, os Previews usam o layout escolhido, o chat identifica o agente ativo em tempo real com cor e onda sem quebrar o fluxo síncrono e cada resposta do agente exibe seu tempo decorrido.
+
+## Fase 6 — Servidor MCP
 **Objetivo:** expor o pipeline como um servidor MCP local via stdio para que um agente externo orquestre os sub-agentes e as etapas determinísticas.
 
 - [ ] criar o servidor MCP local via stdio (console script `kairo-mcp`)
