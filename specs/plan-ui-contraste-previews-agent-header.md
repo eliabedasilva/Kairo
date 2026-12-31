@@ -1,0 +1,51 @@
+# Fase 5 — UI: contraste, previews e agent header dinâmico
+
+Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência visual do chat e dos Previews com opções de layout, header por agente com animação de onda em tempo real e tempo decorrido nas respostas.
+
+## Task Group 1 — Contraste no tema escuro
+**Objetivo:** eliminar textos apagados em superfícies de destaque no tema escuro sem prejudicar o tema claro.
+
+- [ ] mapear os tokens de cor usados em bolhas do usuário, botões primários e superfícies com `accent` nos dois temas
+- [ ] ajustar os tokens do tema escuro (texto branco/claro e `accent` com contraste AA) e revisar o tema claro
+- [ ] cobrir a mudança com testes de tema/estilo e validar visualmente nos dois temas
+
+**Definição de concluída:** bolha do usuário e botões primários não parecem apagados no dark e os textos sobre destaque mantêm contraste adequado nos dois temas.
+
+## Task Group 2 — Opções de layout dos Previews
+**Objetivo:** apresentar alternativas visuais para os Previews e implementar a escolhida pelo dono.
+
+- [ ] gerar pelo menos três opções visuais para os Previews (ex.: grid atual refinado, foco com filmstrip, contact sheet/loupe) em mockups estáticos ou código, ou usando ferramenta de design fornecida pelo dono
+- [ ] apresentar as opções com trade-offs e registrar a escolha do dono antes de implementar
+- [ ] implementar o layout escolhido preservando seleção de frames, geração, download e estados existentes
+- [ ] atualizar os testes da aba Previews para o novo layout e validar nos dois temas
+
+**Definição de concluída:** três opções foram apresentadas, a escolha do dono está registrada e o layout escolhido funciona com a suíte de Previews verde.
+
+## Task Group 3 — Agent header com identidade e onda
+**Objetivo:** dar identidade visual e animação ao agente que está respondendo no chat.
+
+- [ ] definir paleta acessível e avatar/ícone para Kairo Team, Transcription Review Agent, Find Agent e Panels Agent nos dois temas
+- [ ] aplicar cor, avatar e nome do agente ao header das mensagens persistidas e em andamento
+- [ ] implementar animação de onda enquanto o agente trabalha, respeitando `prefers-reduced-motion` e acessibilidade
+
+**Definição de concluída:** cada agente tem header com cor/ícone próprios e exibe animação de onda durante o trabalho nos dois temas.
+
+## Task Group 4 — Streaming da atividade do chat
+**Objetivo:** mostrar em tempo real qual agente está ativo durante a execução, sem quebrar o fluxo síncrono.
+
+- [ ] adicionar endpoint de streaming (SSE ou `fetch` stream) emitindo eventos de início/fim de agente a partir dos eventos do Agno Team
+- [ ] manter `/api/chat` síncrono como fallback preservando a persistência da conversa e o contrato atual
+- [ ] integrar o frontend ao stream para atualizar header/onda do agente ativo e tratar erro ou queda no meio do turno
+- [ ] cobrir com testes fake eventos de streaming, fallback síncrono e regressão do chat
+
+**Definição de concluída:** durante um turno o chat destaca o agente ativo em tempo real e, se o stream falhar, o fluxo síncrono assume sem perder estado.
+
+## Task Group 5 — Tempo decorrido e validação final
+**Objetivo:** exibir a duração de cada resposta do agente e fechar a fase com a suíte completa verde.
+
+- [ ] medir a duração de cada turno do agente e persistir o tempo junto à mensagem do assistente no histórico
+- [ ] expor o tempo decorrido na API/histórico do chat e exibi-lo no rodapé de cada resposta do agente, inclusive após recarregar a conversa
+- [ ] atualizar schemas e testes de persistência/API do chat para o novo campo de duração
+- [ ] rodar `pytest -q`, `ruff check src tests`, `npm test` e `npm run build`
+
+**Definição de concluída:** cada resposta do agente exibe seu tempo decorrido no rodapé, persistido entre recargas, com todos os testes e builds verdes.
