@@ -24,8 +24,9 @@
   --subtle: #c1c7d1;
   --muted: #8f98a7;
   --accent: #7c9bc0;
-  --accent-hover: #8caacd;
-  --accent-text: #10151c;
+  --accent-surface: #3f5f86;
+  --accent-surface-hover: #4a6c96;
+  --accent-text: #fbfaf8;
   --focus: #a3bfe0;
   --success-bg: #172a24;
   --success-border: #2f5a4a;
@@ -70,7 +71,8 @@
   --subtle: #514e48;
   --muted: #6f6a60;
   --accent: #526f92;
-  --accent-hover: #46617f;
+  --accent-surface: #526f92;
+  --accent-surface-hover: #46617f;
   --accent-text: #fbfaf8;
   --focus: #526f92;
   --success-bg: #eaf3ec;
@@ -601,9 +603,9 @@ select:focus-visible {
 .error-boundary button {
   justify-self: start;
   padding: 0.55rem 1rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-surface);
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--accent-surface);
   color: var(--accent-text);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -723,9 +725,9 @@ select:focus-visible {
 .form-actions button,
 .tab-panel button {
   padding: 0.55rem 1rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-surface);
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--accent-surface);
   color: var(--accent-text);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -735,7 +737,7 @@ select:focus-visible {
 
 .form-actions button:hover:not(:disabled),
 .tab-panel button:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-surface-hover);
 }
 
 .form-actions button:disabled,
@@ -911,7 +913,7 @@ select:focus-visible {
   max-width: min(75%, 620px);
   padding: 0.65rem 0.95rem;
   border-radius: var(--radius-xl);
-  background: var(--accent);
+  background: var(--accent-surface);
   color: var(--accent-text);
   font-size: var(--text-base);
 }
@@ -1109,13 +1111,13 @@ select:focus-visible {
 }
 
 .tab-panel button.message-cta {
-  border-color: var(--accent);
-  background: var(--accent);
+  border-color: var(--accent-surface);
+  background: var(--accent-surface);
   color: var(--accent-text);
 }
 
 .tab-panel button.message-cta:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-surface-hover);
 }
 
 .composer {
@@ -1216,9 +1218,9 @@ select:focus-visible {
 
 .dialog-actions button {
   padding: 0.55rem 1rem;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--accent-surface);
   border-radius: var(--radius-sm);
-  background: var(--accent);
+  background: var(--accent-surface);
   color: var(--accent-text);
   font-size: var(--text-sm);
   font-weight: 500;
@@ -1227,7 +1229,7 @@ select:focus-visible {
 }
 
 .dialog-actions button:hover:not(:disabled) {
-  background: var(--accent-hover);
+  background: var(--accent-surface-hover);
 }
 
 .dialog-actions button:disabled {
