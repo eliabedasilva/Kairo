@@ -259,17 +259,14 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     }
   }
 
-  async function handleShift(
+  async function selectPanelCandidate(
     cut: RenderCut,
     panel: RenderPanel,
-    delta: number,
+    next: number,
   ) {
-    if (!panel.candidates.length) {
+    if (!panel.candidates.length || next === (panel.selected ?? 0)) {
       return;
     }
-    const current = panel.selected ?? 0;
-    const next =
-      (current + delta + panel.candidates.length) % panel.candidates.length;
     const key = selectionKey(cut.cut_id, panel.panel_index);
     setSelectionBusy(key);
     setSelectionError(null);
@@ -283,6 +280,20 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     } finally {
       setSelectionBusy(null);
     }
+  }
+
+  async function handleShift(
+    cut: RenderCut,
+    panel: RenderPanel,
+    delta: number,
+  ) {
+    if (!panel.candidates.length) {
+      return;
+    }
+    const current = panel.selected ?? 0;
+    const next =
+      (current + delta + panel.candidates.length) % panel.candidates.length;
+    await selectPanelCandidate(cut, panel, next);
   }
 
   async function handleGenerateImages() {
@@ -545,6 +556,11 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                   );
                 })}
               </ul>
+              <p className="previews-cuts-summary">
+                {checkedCuts.length} of {cuts.length} cuts selected
+                <br />
+                {renderedChecked.length} generated
+              </p>
             </aside>
 
             <div className="previews-stage">
@@ -607,117 +623,174 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                             key={panel.panel_index}
                             aria-busy={panelBusy}
                           >
-                            {candidate && !imageMissing ? (
-                              <img
-                                src={candidate.image}
-                                alt={`${activeCut.cut_id} panel ${panel.panel_index}, frame ${selected + 1}`}
-                                loading="lazy"
-                                onError={() => markImageFailed(candidate.image)}
-                              />
-                            ) : (
-                              <div className="preview-placeholder">
-                                {imageMissing ? "Frame unavailable" : "No frame"}
+                            <div className="preview-frame">
+                              {candidate && !imageMissing ? (
+                                <img
+                                  src={candidate.image}
+                                  alt={`${activeCut.cut_id} panel ${panel.panel_index}, frame ${selected + 1}`}
+                                  loading="lazy"
+                                  onError={() => markImageFailed(candidate.image)}
+                                />
+                              ) : (
+                                <div className="preview-placeholder">
+                                  {imageMissing ? "Frame unavailable" : "No frame"}
+                                </div>
+                              )}
+                              <p className="preview-caption">{panel.text}</p>
+                              {panel.candidates.length > 0 && (
+                                <span className="preview-counter">
+                                  {panelBusy
+                                    ? "Saving…"
+                                    : `${selected + 1}/${panel.candidates.length}`}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                className="preview-arrow preview-arrow--prev"
+                                aria-label={`Previous frame for panel ${panel.panel_index}`}
+                                disabled={!canShift}
+                                onClick={() =>
+                                  void handleShift(activeCut, panel, -1)
+                                }
+                              >
+                                ‹
+                              </button>
+                              <button
+                                type="button"
+                                className="preview-arrow preview-arrow--next"
+                                aria-label={`Next frame for panel ${panel.panel_index}`}
+                                disabled={!canShift}
+                                onClick={() =>
+                                  void handleShift(activeCut, panel, 1)
+                                }
+                              >
+                                ›
+                              </button>
+                            </div>
+                            {panel.candidates.length > 0 && (
+                              <div
+                                className="preview-strip"
+                                aria-label={`Candidate frames for panel ${panel.panel_index}`}
+                              >
+                                {panel.candidates.map((option) => {
+                                  const optionSelected = selected === option.index;
+                                  const optionMissing = failedImages.has(
+                                    option.image,
+                                  );
+                                  return (
+                                    <button
+                                      key={option.index}
+                                      type="button"
+                                      className={
+                                        optionSelected
+                                          ? "preview-strip-thumb is-selected"
+                                          : "preview-strip-thumb"
+                                      }
+                                      aria-label={`Select frame ${option.index + 1} for panel ${panel.panel_index}`}
+                                      aria-pressed={optionSelected}
+                                      disabled={
+                                        panelBusy ||
+                                        previewsStale ||
+                                        isGenerating ||
+                                        previewBusy
+                                      }
+                                      onClick={() =>
+                                        void selectPanelCandidate(
+                                          activeCut,
+                                          panel,
+                                          option.index,
+                                        )
+                                      }
+                                    >
+                                      {!optionMissing && (
+                                        <img
+                                          src={option.image}
+                                          alt=""
+                                          aria-hidden="true"
+                                          loading="lazy"
+                                          onError={() =>
+                                            markImageFailed(option.image)
+                                          }
+                                        />
+                                      )}
+                                    </button>
+                                  );
+                                })}
                               </div>
                             )}
-                            <p className="preview-caption">{panel.text}</p>
-                            {panel.candidates.length > 0 && (
-                              <span className="preview-counter">
-                                {panelBusy
-                                  ? "Saving…"
-                                  : `${selected + 1}/${panel.candidates.length}`}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              className="preview-arrow preview-arrow--prev"
-                              aria-label={`Previous frame for panel ${panel.panel_index}`}
-                              disabled={!canShift}
-                              onClick={() =>
-                                void handleShift(activeCut, panel, -1)
-                              }
-                            >
-                              ‹
-                            </button>
-                            <button
-                              type="button"
-                              className="preview-arrow preview-arrow--next"
-                              aria-label={`Next frame for panel ${panel.panel_index}`}
-                              disabled={!canShift}
-                              onClick={() =>
-                                void handleShift(activeCut, panel, 1)
-                              }
-                            >
-                              ›
-                            </button>
                           </article>
                         );
                       })}
                     </div>
                   )}
 
-                  <div className="previews-actions">
-                    <div className="previews-action-row">
-                      <button
-                        type="button"
-                        onClick={() => void handleGenerateImages()}
-                        disabled={
-                          !checkedCuts.length ||
-                          busy ||
-                          previewsStale ||
-                          hasIncomplete
-                        }
-                      >
-                        {isGenerating ? "Generating images…" : "Generate images"}
-                      </button>
-                      {!previewsStale && (
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() => {
-                            setPreviewError(null);
-                            setConfirmRegenerate(true);
-                          }}
-                          disabled={busy || !canGeneratePreviews}
-                          title="Uses Candidate frames per panel from Settings."
-                        >
-                          Regenerate previews
-                        </button>
-                      )}
-                      {renderedChecked.length > 0 && (
-                        <button
-                          type="button"
-                          className="previews-download"
-                          onClick={() => void handleDownload()}
-                          disabled={busy || !renderedChecked.length}
-                        >
-                          {downloading ? "Preparing…" : downloadLabel}
-                        </button>
-                      )}
-                    </div>
-                    <p className="field-hint">
-                      {checkedCuts.length} of {cuts.length} cuts selected
-                      {renderedChecked.length
-                        ? ` · ${renderedChecked.length} generated`
-                        : ""}
-                    </p>
-                  </div>
-
-                  {generationSummary && (
-                    <StatusMessage
-                      tone={generationSummary.failed > 0 ? "error" : "success"}
-                    >
-                      {summaryText(generationSummary)}
-                    </StatusMessage>
-                  )}
-
-                  {downloadError && (
-                    <StatusMessage tone="error">{downloadError}</StatusMessage>
-                  )}
                 </>
               ) : (
                 <p className="empty-state">Select a cut to preview its panels.</p>
               )}
             </div>
+
+            <aside className="previews-rail" aria-label="Preview actions">
+              <div className="previews-rail-label">Output</div>
+              <div className="previews-rail-stats">
+                <p>
+                  {checkedCuts.length} of {cuts.length} cuts selected
+                </p>
+                <p>{renderedChecked.length} generated</p>
+              </div>
+              <div className="previews-rail-divider" />
+              <div className="previews-actions">
+                <div className="previews-action-row">
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerateImages()}
+                    disabled={
+                      !checkedCuts.length || busy || previewsStale || hasIncomplete
+                    }
+                  >
+                    {isGenerating ? "Generating images…" : "Generate images"}
+                  </button>
+                  {!previewsStale && (
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => {
+                        setPreviewError(null);
+                        setConfirmRegenerate(true);
+                      }}
+                      disabled={busy || !canGeneratePreviews}
+                      title="Uses Candidate frames per panel from Settings."
+                    >
+                      Regenerate previews
+                    </button>
+                  )}
+                  {renderedChecked.length > 0 && (
+                    <button
+                      type="button"
+                      className="previews-download"
+                      onClick={() => void handleDownload()}
+                      disabled={busy || !renderedChecked.length}
+                    >
+                      {downloading ? "Preparing…" : downloadLabel}
+                    </button>
+                  )}
+                </div>
+              </div>
+              {generationSummary && (
+                <StatusMessage
+                  tone={generationSummary.failed > 0 ? "error" : "success"}
+                >
+                  {summaryText(generationSummary)}
+                </StatusMessage>
+              )}
+              {downloadError && (
+                <StatusMessage tone="error">{downloadError}</StatusMessage>
+              )}
+              <p className="previews-rail-tip">
+                Tip: click a candidate frame below a panel to switch the
+                selected frame.
+              </p>
+            </aside>
           </div>
         </>
       )}

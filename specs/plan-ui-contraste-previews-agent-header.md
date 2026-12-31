@@ -1,6 +1,6 @@
 # Fase 5 — UI: contraste, previews e agent header dinâmico
 
-Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência visual do chat e dos Previews com opções de layout, header por agente com animação de onda em tempo real e tempo decorrido nas respostas.
+Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência visual do chat e dos Previews com opções de layout, header por agente com animação de onda em tempo real e tempo decorrido nas respostas. Layout de Previews escolhido: Opção A — Studio Grid (original).
 
 ## Task Group 1 — Contraste no tema escuro
 **Objetivo:** eliminar textos apagados em superfícies de destaque no tema escuro sem prejudicar o tema claro.
@@ -15,9 +15,9 @@ Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência v
 **Objetivo:** apresentar alternativas visuais para os Previews e implementar a escolhida pelo dono.
 
 - [x] gerar pelo menos três opções visuais para os Previews (ex.: grid atual refinado, foco com filmstrip, contact sheet/loupe) em mockups estáticos ou código, ou usando ferramenta de design fornecida pelo dono
-- [ ] apresentar as opções com trade-offs e registrar a escolha do dono antes de implementar
-- [ ] implementar o layout escolhido preservando seleção de frames, geração, download e estados existentes
-- [ ] atualizar os testes da aba Previews para o novo layout e validar nos dois temas
+- [x] apresentar as opções com trade-offs e registrar a escolha do dono antes de implementar
+- [x] implementar o layout escolhido preservando seleção de frames, geração, download e estados existentes
+- [x] atualizar os testes da aba Previews para o novo layout e validar nos dois temas
 
 **Definição de concluída:** três opções foram apresentadas, a escolha do dono está registrada e o layout escolhido funciona com a suíte de Previews verde.
 

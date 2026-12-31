@@ -322,6 +322,58 @@ describe("PreviewsTab", () => {
     });
   });
 
+  it("selects a candidate from the panel filmstrip and shows the action rail stats", async () => {
+    let current = readyRenderState;
+    const fetchMock = stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(current);
+      }
+      if (
+        url === "/api/render/cuts/C1/panels/1/selection" &&
+        method === "PUT"
+      ) {
+        const body = JSON.parse(String(init?.body)) as {
+          candidate_index: number;
+        };
+        current = withSelection(current, 1, body.candidate_index);
+        return jsonResponse(current);
+      }
+      return undefined;
+    });
+
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
+    const rail = await screen.findByLabelText("Preview actions");
+    expect(within(rail).getByText("Output")).toBeTruthy();
+    expect(within(rail).getByText("1 of 1 cuts selected")).toBeTruthy();
+
+    const first = screen.getByRole("button", {
+      name: "Select frame 1 for panel 1",
+    });
+    const second = screen.getByRole("button", {
+      name: "Select frame 2 for panel 1",
+    });
+    expect(first.getAttribute("aria-pressed")).toBe("true");
+    expect(second.getAttribute("aria-pressed")).toBe("false");
+
+    fireEvent.click(second);
+
+    expect(await screen.findByAltText("C1 panel 1, frame 2")).toBeTruthy();
+    const image = screen.getByAltText("C1 panel 1, frame 2");
+    await waitFor(() => {
+      expect(within(image.closest("article")!).getByText("2/3")).toBeTruthy();
+    });
+    const call = fetchMock.mock.calls.find(
+      ([url]) => String(url) === "/api/render/cuts/C1/panels/1/selection",
+    );
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ candidate_index: 1 });
+    expect(
+      screen
+        .getByRole("button", { name: "Select frame 2 for panel 1" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
   it("wraps to the last candidate when going previous from the first", async () => {
     let current = readyRenderState;
     stubFetch((url, init) => {
