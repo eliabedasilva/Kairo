@@ -45,7 +45,7 @@
 ## Fase 5 — UI: contraste, previews e agent header dinâmico
 **Objetivo:** corrigir o contraste do tema escuro e elevar a experiência visual do chat e dos Previews com opções de layout, header por agente e tempo decorrido nas respostas.
 
-- [ ] corrigir o contraste dos textos sobre superfícies de destaque no tema escuro (bolha do usuário e botões primários), mantendo legibilidade nos dois temas
+- [x] corrigir o contraste dos textos sobre superfícies de destaque no tema escuro (bolha do usuário e botões primários), mantendo legibilidade nos dois temas
 - [ ] apresentar pelo menos três opções visuais para a aba Previews, registrar a escolha do dono e implementar o layout escolhido
 - [ ] dar identidade visual a cada agente no chat (Kairo Team, Transcription Review Agent, Find Agent e Panels Agent) com cor própria e animação de onda enquanto trabalha
 - [ ] mostrar em tempo real qual agente está ativo durante a execução do chat, mantendo o fluxo síncrono atual como fallback

@@ -5,16 +5,16 @@ Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência v
 ## Task Group 1 — Contraste no tema escuro
 **Objetivo:** eliminar textos apagados em superfícies de destaque no tema escuro sem prejudicar o tema claro.
 
-- [ ] mapear os tokens de cor usados em bolhas do usuário, botões primários e superfícies com `accent` nos dois temas
-- [ ] ajustar os tokens do tema escuro (texto branco/claro e `accent` com contraste AA) e revisar o tema claro
-- [ ] cobrir a mudança com testes de tema/estilo e validar visualmente nos dois temas
+- [x] mapear os tokens de cor usados em bolhas do usuário, botões primários e superfícies com `accent` nos dois temas
+- [x] ajustar os tokens do tema escuro (texto branco/claro e `accent` com contraste AA) e revisar o tema claro
+- [x] cobrir a mudança com testes de tema/estilo e validar visualmente nos dois temas
 
 **Definição de concluída:** bolha do usuário e botões primários não parecem apagados no dark e os textos sobre destaque mantêm contraste adequado nos dois temas.
 
 ## Task Group 2 — Opções de layout dos Previews
 **Objetivo:** apresentar alternativas visuais para os Previews e implementar a escolhida pelo dono.
 
-- [ ] gerar pelo menos três opções visuais para os Previews (ex.: grid atual refinado, foco com filmstrip, contact sheet/loupe) em mockups estáticos ou código, ou usando ferramenta de design fornecida pelo dono
+- [x] gerar pelo menos três opções visuais para os Previews (ex.: grid atual refinado, foco com filmstrip, contact sheet/loupe) em mockups estáticos ou código, ou usando ferramenta de design fornecida pelo dono
 - [ ] apresentar as opções com trade-offs e registrar a escolha do dono antes de implementar
 - [ ] implementar o layout escolhido preservando seleção de frames, geração, download e estados existentes
 - [ ] atualizar os testes da aba Previews para o novo layout e validar nos dois temas
