@@ -126,6 +126,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   created_at: number | null;
+  member?: string | null;
 }
 
 export interface ChatHistoryResponse {

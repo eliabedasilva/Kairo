@@ -463,7 +463,12 @@ describe("ChatTab", () => {
     fireEvent.change(input, { target: { value: "Find cuts" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(screen.getByText(/Thinking…/)).toBeTruthy();
+    const thinking = screen.getByText(/Thinking…/);
+    const pending = thinking.closest("li");
+    expect(pending?.getAttribute("data-agent")).toBe("team");
+    expect(pending?.querySelector(".agent-avatar.is-working")).toBeTruthy();
+    expect(pending?.querySelector(".agent-avatar-sheen")).toBeTruthy();
+    expect(pending?.querySelectorAll(".agent-wave > span")).toHaveLength(3);
     expect(screen.getByText("Find cuts")).toBeTruthy();
     expect(sentMessage).toBe("Find cuts");
 
@@ -477,9 +482,50 @@ describe("ChatTab", () => {
 
     const bold = await screen.findByText("cuts");
     expect(bold.tagName).toBe("STRONG");
-    expect(screen.getByText("Find Agent")).toBeTruthy();
+    const author = screen.getByText("Find Agent");
+    const reply = author.closest("li");
+    expect(author.closest(".message-header")).toBeTruthy();
+    expect(reply?.getAttribute("data-agent")).toBe("find");
+    expect(reply?.querySelector(".agent-avatar")).toBeTruthy();
+    expect(reply?.querySelector(".agent-avatar.is-working")).toBeNull();
+    expect(reply?.querySelector(".agent-wave")).toBeNull();
     expect(screen.queryByText(/Thinking…/)).toBeNull();
     expect(input.value).toBe("");
+  });
+
+  it("colors persisted assistant messages by their agent member", async () => {
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({
+          messages: [
+            { role: "user", content: "Review panels", created_at: 1 },
+            {
+              role: "assistant",
+              content: "Panels confirmed.",
+              created_at: 1,
+              member: "Panels Agent",
+            },
+          ],
+        });
+      }
+      return undefined;
+    });
+
+    render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
+
+    const author = await screen.findByText("Panels Agent");
+    expect(author.closest("li")?.getAttribute("data-agent")).toBe("panels");
+    expect(
+      author.closest("li")?.querySelector(".agent-avatar")?.getAttribute("data-agent"),
+    ).toBe("panels");
   });
 
   it("keeps the draft and shows a banner when the turn fails", async () => {

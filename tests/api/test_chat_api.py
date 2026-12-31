@@ -79,6 +79,23 @@ def test_chat_history_returns_store_messages(api: ApiHarness):
     assert response.json() == {"messages": api.chat.messages}
 
 
+def test_chat_history_returns_agent_member_when_present(api: ApiHarness):
+    api.chat.messages = [
+        {"role": "user", "content": "hello", "created_at": 1},
+        {
+            "role": "assistant",
+            "content": "hi",
+            "created_at": 2,
+            "member": "Find Agent",
+        },
+    ]
+
+    response = api.client.get("/api/chat")
+
+    assert response.status_code == 200
+    assert response.json() == {"messages": api.chat.messages}
+
+
 def test_chat_requires_a_transcript(api: ApiHarness):
     response = api.client.post("/api/chat", json={"message": "hello"})
 

@@ -59,6 +59,19 @@ describe.each<Theme>(["dark", "light"])("%s theme contrast", (theme) => {
   });
 });
 
+describe.each<Theme>(["dark", "light"])("%s agent colors", (theme) => {
+  const tokens = themeTokens(theme);
+
+  it.each(["team", "transcript", "find", "panels"])(
+    "keeps %s readable on the page background",
+    (agent) => {
+      expect(
+        contrast(tokens[`--agent-${agent}`], tokens["--bg"]),
+      ).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+});
+
 it("uses accent surface tokens for filled controls and white text in the dark theme", () => {
   expect(themeTokens("dark")["--accent-text"].toLowerCase()).toBe("#fbfaf8");
   expect(themeTokens("light")["--accent-text"].toLowerCase()).toBe("#fbfaf8");

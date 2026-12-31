@@ -123,7 +123,9 @@ def start_chat(
     return ChatStartResponse(state=workspace.state())
 
 
-@router.get("/chat", response_model=ChatHistoryResponse)
+@router.get(
+    "/chat", response_model=ChatHistoryResponse, response_model_exclude_none=True
+)
 def get_chat(request: Request) -> ChatHistoryResponse:
     """Return the persisted conversation."""
     return ChatHistoryResponse(messages=request.app.state.chat_store.history())

@@ -15,6 +15,11 @@ import {
   type ChatMessage,
   type RunState,
 } from "../api";
+import AgentAvatar, {
+  AgentWave,
+  agentDisplayName,
+  agentKeyForName,
+} from "../components/AgentAvatar";
 import BusySteps, {
   formatElapsed,
   useElapsedSeconds,
@@ -23,7 +28,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import StatusMessage from "../components/StatusMessage";
 import { useToast } from "../components/ToastProvider";
 import type { StatusAction } from "../components/StatusMessage";
-import { ArrowUpIcon, SparkleIcon, UploadIcon } from "../icons";
+import { ArrowUpIcon, UploadIcon } from "../icons";
 
 const SUPPORTED_EXTENSIONS = [".mp4", ".mov", ".mkv", ".avi", ".webm"];
 
@@ -531,14 +536,15 @@ export default function ChatTab({
                 <li
                   key={`assistant-${index}`}
                   className="message message--assistant"
+                  data-agent={agentKeyForName(message.member)}
                 >
-                  <span className="message-avatar" aria-hidden="true">
-                    <SparkleIcon />
-                  </span>
+                  <AgentAvatar member={message.member} />
                   <div className="message-body">
-                    <span className="message-author">
-                      {message.member ?? "Kairo Team"}
-                    </span>
+                    <div className="message-header">
+                      <span className="message-author">
+                        {agentDisplayName(message.member)}
+                      </span>
+                    </div>
                     <div className="message-markdown">
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
@@ -571,12 +577,16 @@ export default function ChatTab({
               </li>
             )}
             {sending && (
-              <li className="message message--assistant">
-                <span className="message-avatar" aria-hidden="true">
-                  <SparkleIcon />
-                </span>
+              <li
+                className="message message--assistant is-working"
+                data-agent="team"
+              >
+                <AgentAvatar member="Kairo Team" working />
                 <div className="message-body">
-                  <span className="message-author">Kairo Team</span>
+                  <div className="message-header">
+                    <span className="message-author">Kairo Team</span>
+                    <AgentWave member="Kairo Team" />
+                  </div>
                   <p className="message-plain muted">
                     Thinking…{" "}
                     <span className="thinking-elapsed" aria-hidden="true">

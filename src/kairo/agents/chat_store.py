@@ -22,6 +22,27 @@ def _content(value: Any) -> str:
     return str(value).strip()
 
 
+def _member_from_run(run: object) -> str | None:
+    """Return the single specialist that answered a team run, when unambiguous."""
+    names: list[str] = []
+    for member_run in getattr(run, "member_responses", None) or []:
+        name = getattr(member_run, "agent_name", None) or getattr(
+            member_run, "team_name", None
+        )
+        if name and str(name) not in names:
+            names.append(str(name))
+    if not names:
+        for tool in getattr(run, "tools", None) or []:
+            tool_args = getattr(tool, "tool_args", None)
+            if isinstance(tool_args, dict) and tool_args.get("member_id"):
+                name = str(tool_args["member_id"])
+                if name not in names:
+                    names.append(name)
+    if len(names) == 1:
+        return names[0]
+    return None
+
+
 class ChatStore:
     """Own the single persisted conversation in `data/chat/`."""
 
@@ -106,9 +127,15 @@ class ChatStore:
                 )
             reply = _content(getattr(run, "content", None))
             if reply:
-                messages.append(
-                    {"role": "assistant", "content": reply, "created_at": created_at}
-                )
+                assistant_message = {
+                    "role": "assistant",
+                    "content": reply,
+                    "created_at": created_at,
+                }
+                member = _member_from_run(run)
+                if member:
+                    assistant_message["member"] = member
+                messages.append(assistant_message)
         return messages
 
     def clear(self) -> bool:

@@ -1,6 +1,6 @@
 # Fase 5 — UI: contraste, previews e agent header dinâmico
 
-Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência visual do chat e dos Previews com opções de layout, header por agente com animação de onda em tempo real e tempo decorrido nas respostas. Layout de Previews escolhido: Opção A — Studio Grid (original).
+Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência visual do chat e dos Previews com opções de layout, header por agente com animação de onda em tempo real e tempo decorrido nas respostas. Layout de Previews escolhido: Opção A — Studio Grid (original). Avatar dos agentes escolhido: Drift Bot.
 
 ## Task Group 1 — Contraste no tema escuro
 **Objetivo:** eliminar textos apagados em superfícies de destaque no tema escuro sem prejudicar o tema claro.
@@ -21,14 +21,14 @@ Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência v
 
 **Definição de concluída:** três opções foram apresentadas, a escolha do dono está registrada e o layout escolhido funciona com a suíte de Previews verde.
 
-## Task Group 3 — Agent header com identidade e onda
-**Objetivo:** dar identidade visual e animação ao agente que está respondendo no chat.
+## Task Group 3 — Agent header com identidade, onda e reflexo de luz
+**Objetivo:** dar identidade visual e animações ao agente que está respondendo no chat.
 
-- [ ] definir paleta acessível e avatar/ícone para Kairo Team, Transcription Review Agent, Find Agent e Panels Agent nos dois temas
-- [ ] aplicar cor, avatar e nome do agente ao header das mensagens persistidas e em andamento
-- [ ] implementar animação de onda enquanto o agente trabalha, respeitando `prefers-reduced-motion` e acessibilidade
+- [x] definir paleta acessível e avatar Drift Bot (SVG) para Kairo Team, Transcription Review Agent, Find Agent e Panels Agent nos dois temas
+- [x] aplicar cor, avatar e nome do agente ao header das mensagens persistidas e em andamento
+- [x] implementar animação de onda e um reflexo/feixe de luz de período longo passando no avatar enquanto o agente trabalha, respeitando `prefers-reduced-motion` e acessibilidade
 
-**Definição de concluída:** cada agente tem header com cor/ícone próprios e exibe animação de onda durante o trabalho nos dois temas.
+**Definição de concluída:** cada agente tem header com cor/avatar próprios, exibe animação de onda e reflexo de luz de período longo durante o trabalho nos dois temas.
 
 ## Task Group 4 — Streaming da atividade do chat
 **Objetivo:** mostrar em tempo real qual agente está ativo durante a execução, sem quebrar o fluxo síncrono.

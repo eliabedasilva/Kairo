@@ -40,6 +40,7 @@ class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     created_at: int | None = None
+    member: str | None = None
 
 
 class ChatHistoryResponse(BaseModel):
