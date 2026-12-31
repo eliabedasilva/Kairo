@@ -79,6 +79,25 @@ function statusLabel(
   return STATUS_LABELS[cut.status];
 }
 
+function ChevronIcon({ direction }: { direction: "prev" | "next" }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path d={direction === "prev" ? "M15 18l-6-6 6-6" : "M9 18l6-6-6-6"} />
+    </svg>
+  );
+}
+
 function missingPrerequisite(state: RenderState): string | null {
   if (!state.video.exists) {
     return "Upload a video in the Chat tab first.";
@@ -653,7 +672,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                                   void handleShift(activeCut, panel, -1)
                                 }
                               >
-                                ‹
+                                <ChevronIcon direction="prev" />
                               </button>
                               <button
                                 type="button"
@@ -664,60 +683,9 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                                   void handleShift(activeCut, panel, 1)
                                 }
                               >
-                                ›
+                                <ChevronIcon direction="next" />
                               </button>
                             </div>
-                            {panel.candidates.length > 0 && (
-                              <div
-                                className="preview-strip"
-                                aria-label={`Candidate frames for panel ${panel.panel_index}`}
-                              >
-                                {panel.candidates.map((option) => {
-                                  const optionSelected = selected === option.index;
-                                  const optionMissing = failedImages.has(
-                                    option.image,
-                                  );
-                                  return (
-                                    <button
-                                      key={option.index}
-                                      type="button"
-                                      className={
-                                        optionSelected
-                                          ? "preview-strip-thumb is-selected"
-                                          : "preview-strip-thumb"
-                                      }
-                                      aria-label={`Select frame ${option.index + 1} for panel ${panel.panel_index}`}
-                                      aria-pressed={optionSelected}
-                                      disabled={
-                                        panelBusy ||
-                                        previewsStale ||
-                                        isGenerating ||
-                                        previewBusy
-                                      }
-                                      onClick={() =>
-                                        void selectPanelCandidate(
-                                          activeCut,
-                                          panel,
-                                          option.index,
-                                        )
-                                      }
-                                    >
-                                      {!optionMissing && (
-                                        <img
-                                          src={option.image}
-                                          alt=""
-                                          aria-hidden="true"
-                                          loading="lazy"
-                                          onError={() =>
-                                            markImageFailed(option.image)
-                                          }
-                                        />
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
                           </article>
                         );
                       })}
