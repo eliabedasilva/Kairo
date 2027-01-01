@@ -52,6 +52,7 @@ interface ChatFailure {
 }
 
 interface ChatTabProps {
+  active?: boolean;
   refreshVersion?: number;
   onStartedChange?: (started: boolean) => void;
   onOpenSettings?: () => void;
@@ -103,6 +104,7 @@ function MarkdownTable({
 }
 
 export default function ChatTab({
+  active = true,
   refreshVersion = 0,
   onStartedChange,
   onOpenSettings,
@@ -295,8 +297,11 @@ export default function ChatTab({
   }
 
   useEffect(() => {
+    if (!active) {
+      return;
+    }
     endRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [messages, pendingMessage, sending]);
+  }, [active, messages, pendingMessage, sending]);
 
   async function refreshState() {
     try {
@@ -533,7 +538,7 @@ export default function ChatTab({
 
   if (loading) {
     return (
-      <section className="tab-panel chat-start">
+      <section className="tab-panel chat-start" hidden={!active}>
         <p role="status">Loading the run…</p>
       </section>
     );
@@ -541,7 +546,7 @@ export default function ChatTab({
 
   if (loadError) {
     return (
-      <section className="tab-panel chat-start">
+      <section className="tab-panel chat-start" hidden={!active}>
         <StatusMessage
           tone="error"
           action={{ label: "Try again", onClick: () => void load() }}
@@ -558,6 +563,7 @@ export default function ChatTab({
         className="tab-panel chat-start"
         aria-label="Start a chat"
         aria-busy={effectiveBusy !== null}
+        hidden={!active}
       >
         <div
           className={`dropzone dropzone--hero${dragActive ? " dropzone--active" : ""}`}
@@ -704,7 +710,11 @@ export default function ChatTab({
   }
 
   return (
-    <section className="tab-panel chat-active" aria-label="Conversation">
+    <section
+      className="tab-panel chat-active"
+      aria-label="Conversation"
+      hidden={!active}
+    >
       <div
         className="chat-messages"
         role="log"

@@ -223,14 +223,13 @@ function AppShell() {
             </StatusMessage>
           )}
 
-          {activeTab === "chat" && (
-            <ChatTab
-              refreshVersion={refreshVersion}
-              onStartedChange={setChatStarted}
-              onOpenSettings={() => selectTab("settings")}
-              onOpenPreviews={() => selectTab("previews")}
-            />
-          )}
+          <ChatTab
+            active={activeTab === "chat"}
+            refreshVersion={refreshVersion}
+            onStartedChange={setChatStarted}
+            onOpenSettings={() => selectTab("settings")}
+            onOpenPreviews={() => selectTab("previews")}
+          />
           {activeTab === "previews" && (
             <PreviewsTab refreshVersion={refreshVersion} />
           )}
