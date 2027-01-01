@@ -8,6 +8,7 @@ import {
   errorText,
   getChat,
   getState,
+  getTranscribeStatus,
   sendChat,
   startChat,
   streamChat,
@@ -15,6 +16,7 @@ import {
   uploadVideo,
   type ChatMessage,
   type RunState,
+  type TranscriptionStatus,
 } from "../api";
 import AgentAvatar, {
   AgentWave,
@@ -113,6 +115,8 @@ export default function ChatTab({
   const [actionError, setActionError] = useState<ChatFailure | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [busyMode, setBusyMode] = useState<BusyMode>(null);
+  const [transcribeStatus, setTranscribeStatus] =
+    useState<TranscriptionStatus | null>(null);
   const [confirm, setConfirm] = useState<ConfirmKind>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -139,27 +143,40 @@ export default function ChatTab({
     -1,
   );
   const workingAgent = activeAgent ?? "Kairo Team";
+  const transcribingReattached = Boolean(transcribeStatus?.active);
+  const effectiveBusy: Busy =
+    busy ?? (transcribingReattached ? "transcribe" : null);
+  const effectiveBusyMode: BusyMode =
+    busyMode ?? (transcribingReattached ? "transcribe" : null);
   const busyLabel =
-    busy === "upload"
+    effectiveBusy === "upload"
       ? "Saving…"
-      : busy === "transcribe"
+      : effectiveBusy === "transcribe"
         ? "Transcribing…"
-        : busy === "start"
+        : effectiveBusy === "start"
           ? "Starting…"
           : "Working…";
 
   function progress(): { steps: string[]; active: number } | null {
-    if (busy === null) {
+    if (effectiveBusy === null) {
       return null;
     }
-    if (busyMode === "save") {
+    if (effectiveBusyMode === "save") {
       return {
         steps: SAVE_STEPS,
-        active: busy === "upload" ? 0 : busy === "transcribe" ? 1 : 2,
+        active:
+          effectiveBusy === "upload"
+            ? 0
+            : effectiveBusy === "transcribe"
+              ? 1
+              : 2,
       };
     }
-    if (busyMode === "transcribe") {
-      return { steps: TRANSCRIBE_STEPS, active: busy === "start" ? 1 : 0 };
+    if (effectiveBusyMode === "transcribe") {
+      return {
+        steps: TRANSCRIBE_STEPS,
+        active: effectiveBusy === "start" ? 1 : 0,
+      };
     }
     return { steps: START_STEPS, active: 0 };
   }
@@ -173,8 +190,12 @@ export default function ChatTab({
     setLoading(true);
     setLoadError(null);
     try {
-      const run = await getState();
+      const [run, status] = await Promise.all([
+        getState(),
+        getTranscribeStatus().catch(() => null),
+      ]);
       applyState(run);
+      setTranscribeStatus(status?.active ? status : null);
       if (run.chat.started) {
         const history = await getChat();
         setMessages(history.messages);
@@ -192,6 +213,86 @@ export default function ChatTab({
     void load();
     // Reload when the shell clears the chat.
   }, [refreshVersion]);
+
+  useEffect(() => {
+    if (!transcribingReattached) {
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const job = await getTranscribeStatus();
+        if (cancelled) {
+          return;
+        }
+        if (!job.active) {
+          try {
+            const run = await getState();
+            if (cancelled) {
+              return;
+            }
+            applyState(run);
+            if (run.chat.started) {
+              try {
+                const history = await getChat();
+                if (!cancelled) {
+                  setMessages(history.messages);
+                }
+              } catch {
+                // Keep the current conversation if history cannot be loaded.
+              }
+            } else if (run.transcript.exists) {
+              showToast(
+                `Transcript ready (${run.transcript.segments} segments).`,
+              );
+            }
+            setTranscribeStatus(null);
+            setBusy(null);
+            setBusyMode(null);
+          } catch (error) {
+            if (!cancelled) {
+              setTranscribeStatus(null);
+              setBusy(null);
+              setBusyMode(null);
+              setActionError(describeFailure(error));
+            }
+          }
+          return;
+        }
+        setTranscribeStatus(job);
+      } catch {
+        // Keep polling through transient failures while transcription runs.
+      }
+      if (!cancelled) {
+        timer = window.setTimeout(poll, 600);
+      }
+    };
+    timer = window.setTimeout(poll, 600);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [transcribingReattached]);
+
+  async function attachRunningTranscription(error: unknown): Promise<boolean> {
+    if (!(error instanceof ApiRequestError && error.code === "busy")) {
+      return false;
+    }
+    try {
+      const job = await getTranscribeStatus();
+      if (job.active) {
+        setTranscribeStatus(job);
+        setActionError(null);
+        return true;
+      }
+    } catch {
+      // Fall through to the original busy error.
+    }
+    return false;
+  }
 
   useEffect(() => {
     endRef.current?.scrollIntoView?.({ block: "nearest" });
@@ -242,6 +343,9 @@ export default function ChatTab({
     } catch (error) {
       setConfirm(null);
       setPendingFile(null);
+      if (await attachRunningTranscription(error)) {
+        return;
+      }
       setActionError(describeFailure(error));
       await refreshState();
     } finally {
@@ -260,6 +364,9 @@ export default function ChatTab({
       await markChatStarted();
       showToast(`Transcript ready (${transcription.state.transcript.segments} segments). Chat started.`);
     } catch (error) {
+      if (await attachRunningTranscription(error)) {
+        return;
+      }
       setActionError(describeFailure(error));
       await refreshState();
     } finally {
@@ -280,6 +387,9 @@ export default function ChatTab({
       showToast(`Transcript replaced (${transcription.state.transcript.segments} segments). Chat started.`);
     } catch (error) {
       setConfirm(null);
+      if (await attachRunningTranscription(error)) {
+        return;
+      }
       setActionError(describeFailure(error));
       await refreshState();
     } finally {
@@ -405,7 +515,7 @@ export default function ChatTab({
   }
 
   function closeConfirm() {
-    if (busy !== null) {
+    if (effectiveBusy !== null) {
       return;
     }
     setConfirm(null);
@@ -447,7 +557,7 @@ export default function ChatTab({
       <section
         className="tab-panel chat-start"
         aria-label="Start a chat"
-        aria-busy={busy !== null}
+        aria-busy={effectiveBusy !== null}
       >
         <div
           className={`dropzone dropzone--hero${dragActive ? " dropzone--active" : ""}`}
@@ -468,7 +578,7 @@ export default function ChatTab({
               selectFile(event.target.files?.[0]);
               event.target.value = "";
             }}
-            disabled={busy !== null}
+            disabled={effectiveBusy !== null}
           />
           <label htmlFor="video-file" className="dropzone-hero-label">
             <UploadIcon />
@@ -479,6 +589,12 @@ export default function ChatTab({
           MP4, MOV, MKV, AVI, or WebM. Longer videos are rejected based on the
           limit in Settings.
         </p>
+
+        {transcribeStatus?.active && (
+          <StatusMessage tone="info">
+            A transcription is already running.
+          </StatusMessage>
+        )}
 
         {actionError && (
           <StatusMessage tone="error" actions={settingsAction(actionError)}>
@@ -491,9 +607,9 @@ export default function ChatTab({
             type="button"
             className="start-primary"
             onClick={() => void useStored()}
-            disabled={!hasStored || busy !== null}
+            disabled={!hasStored || effectiveBusy !== null}
           >
-            {busy === "start" ? "Starting…" : "Use Video and Transcript Stored"}
+            {effectiveBusy === "start" ? "Starting…" : "Use Video and Transcript Stored"}
           </button>
           {!hasStored && (
             <p className="field-hint">
@@ -505,9 +621,9 @@ export default function ChatTab({
               type="button"
               className="secondary"
               onClick={() => void transcribeStored()}
-              disabled={busy !== null}
+              disabled={effectiveBusy !== null}
             >
-              {busy === "transcribe" ? "Transcribing…" : "Transcribe video"}
+              {effectiveBusy === "transcribe" ? "Transcribing…" : "Transcribe video"}
             </button>
           )}
           {hasStored && (
@@ -515,19 +631,24 @@ export default function ChatTab({
               type="button"
               className="secondary"
               onClick={() => setConfirm("retranscribe")}
-              disabled={busy !== null}
+              disabled={effectiveBusy !== null}
             >
               Transcribe stored video again
             </button>
           )}
-          {progressInfo && !confirm && <BusySteps {...progressInfo} />}
+          {progressInfo && !confirm && (
+            <BusySteps
+              {...progressInfo}
+              startedAt={transcribeStatus?.started_at_ms ?? null}
+            />
+          )}
         </div>
 
         {confirm === "upload" && (
           <ConfirmDialog
             title="Save this video and start transcription?"
             confirmLabel="Save and transcribe"
-            busy={busy !== null}
+            busy={effectiveBusy !== null}
             busyLabel={busyLabel}
             onCancel={closeConfirm}
             onConfirm={() => {
@@ -546,7 +667,12 @@ export default function ChatTab({
                 existing chat and derived artifacts.
               </p>
             )}
-            {progressInfo && <BusySteps {...progressInfo} />}
+            {progressInfo && (
+              <BusySteps
+                {...progressInfo}
+                startedAt={transcribeStatus?.started_at_ms ?? null}
+              />
+            )}
           </ConfirmDialog>
         )}
 
@@ -554,7 +680,7 @@ export default function ChatTab({
           <ConfirmDialog
             title="Transcribe the stored video again?"
             confirmLabel="Transcribe again"
-            busy={busy !== null}
+            busy={effectiveBusy !== null}
             busyLabel={busyLabel}
             danger
             onCancel={closeConfirm}
@@ -565,7 +691,12 @@ export default function ChatTab({
               Settings. The chat, transcript review, cuts, panels, and render
               outputs will be cleared.
             </p>
-            {progressInfo && <BusySteps {...progressInfo} />}
+            {progressInfo && (
+              <BusySteps
+                {...progressInfo}
+                startedAt={transcribeStatus?.started_at_ms ?? null}
+              />
+            )}
           </ConfirmDialog>
         )}
       </section>

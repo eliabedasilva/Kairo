@@ -443,6 +443,112 @@ describe("ChatTab", () => {
     expect(forceSeen).toBe(true);
   });
 
+  it("reattaches to transcription progress after a reload and refreshes when it finishes", async () => {
+    let statusCalls = 0;
+    let finished = false;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(finished ? storedState : videoOnlyState);
+      }
+      if (url === "/api/transcribe/status" && method === "GET") {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return jsonResponse({
+            active: true,
+            started_at_ms: Date.now() - 65_000,
+          });
+        }
+        finished = true;
+        return jsonResponse({ active: false, started_at_ms: null });
+      }
+      return undefined;
+    });
+
+    render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
+
+    expect(
+      await screen.findByText("A transcription is already running."),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText("1:05 elapsed")).toBeTruthy();
+    });
+    expect(
+      screen.getByRole("button", { name: "Transcribing…" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("button", { name: "Use Video and Transcript Stored" }),
+    ).toHaveProperty("disabled", true);
+
+    await waitFor(
+      () => {
+        expect(
+          screen.getByRole("button", {
+            name: "Use Video and Transcript Stored",
+          }),
+        ).toHaveProperty("disabled", false);
+      },
+      { timeout: 2_500 },
+    );
+    expect(
+      screen.queryByText("A transcription is already running."),
+    ).toBeNull();
+    expect(
+      await screen.findByText("Transcript ready (12 segments)."),
+    ).toBeTruthy();
+  });
+
+  it("attaches to a running transcription instead of showing a busy error", async () => {
+    let postTried = false;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(videoOnlyState);
+      }
+      if (url === "/api/transcribe/status" && method === "GET") {
+        return jsonResponse(
+          postTried
+            ? { active: true, started_at_ms: Date.now() - 12_000 }
+            : { active: false, started_at_ms: null },
+        );
+      }
+      if (url === "/api/transcribe" && method === "POST") {
+        postTried = true;
+        return jsonResponse(
+          {
+            error: {
+              code: "busy",
+              message: "Another run operation is in progress.",
+            },
+          },
+          false,
+        );
+      }
+      return undefined;
+    });
+
+    render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Transcribe video" }),
+    );
+
+    expect(
+      await screen.findByText("A transcription is already running."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Transcribing…" }),
+    ).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("renders markdown replies with links and lists", async () => {
     const history: ChatHistoryResponse = {
       messages: [

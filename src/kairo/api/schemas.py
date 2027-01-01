@@ -29,6 +29,7 @@ __all__ = [
     "SettingsResponse",
     "SettingsUpdate",
     "TranscribeResponse",
+    "TranscriptionStatus",
     "VideoResponse",
 ]
 
@@ -128,6 +129,11 @@ class PreviewGenerationStatus(BaseModel):
     active: bool = False
     completed_panels: int = 0
     total_panels: int = 0
+    started_at_ms: int | None = None
+
+
+class TranscriptionStatus(BaseModel):
+    active: bool = False
     started_at_ms: int | None = None
 
 

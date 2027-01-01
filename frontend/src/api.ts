@@ -129,6 +129,11 @@ export interface PreviewGenerationStatus {
   started_at_ms: number | null;
 }
 
+export interface TranscriptionStatus {
+  active: boolean;
+  started_at_ms: number | null;
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -274,6 +279,10 @@ export function uploadVideo(file: File, replace: boolean): Promise<VideoResponse
 export function transcribeVideo(force = false): Promise<TranscribeResponse> {
   const query = force ? "?force=true" : "";
   return request<TranscribeResponse>(`/api/transcribe${query}`, { method: "POST" });
+}
+
+export function getTranscribeStatus(): Promise<TranscriptionStatus> {
+  return request<TranscriptionStatus>("/api/transcribe/status");
 }
 
 export function getChat(): Promise<ChatHistoryResponse> {

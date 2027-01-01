@@ -69,6 +69,8 @@ def create_app(
         "started_at_ms": None,
     }
     application.state.preview_job_lock = threading.Lock()
+    application.state.transcription_job = {"active": False, "started_at_ms": None}
+    application.state.transcription_job_lock = threading.Lock()
     application.state.settings_path = (
         Path(settings_path) if settings_path is not None else DEFAULT_SETTINGS_PATH
     )
