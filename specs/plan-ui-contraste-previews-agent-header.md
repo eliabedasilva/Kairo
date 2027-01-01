@@ -33,19 +33,19 @@ Objetivo da fase: corrigir o contraste do tema escuro e evoluir a experiência v
 ## Task Group 4 — Streaming da atividade do chat
 **Objetivo:** mostrar em tempo real qual agente está ativo durante a execução, sem quebrar o fluxo síncrono.
 
-- [ ] adicionar endpoint de streaming (SSE ou `fetch` stream) emitindo eventos de início/fim de agente a partir dos eventos do Agno Team
-- [ ] manter `/api/chat` síncrono como fallback preservando a persistência da conversa e o contrato atual
-- [ ] integrar o frontend ao stream para atualizar header/onda do agente ativo e tratar erro ou queda no meio do turno
-- [ ] cobrir com testes fake eventos de streaming, fallback síncrono e regressão do chat
+- [x] adicionar endpoint de streaming (SSE ou `fetch` stream) emitindo eventos de início/fim de agente a partir dos eventos do Agno Team
+- [x] manter `/api/chat` síncrono como fallback preservando a persistência da conversa e o contrato atual
+- [x] integrar o frontend ao stream para atualizar header/onda do agente ativo e tratar erro ou queda no meio do turno
+- [x] cobrir com testes fake eventos de streaming, fallback síncrono e regressão do chat
 
 **Definição de concluída:** durante um turno o chat destaca o agente ativo em tempo real e, se o stream falhar, o fluxo síncrono assume sem perder estado.
 
 ## Task Group 5 — Tempo decorrido e validação final
 **Objetivo:** exibir a duração de cada resposta do agente e fechar a fase com a suíte completa verde.
 
-- [ ] medir a duração de cada turno do agente e persistir o tempo junto à mensagem do assistente no histórico
-- [ ] expor o tempo decorrido na API/histórico do chat e exibi-lo no rodapé de cada resposta do agente, inclusive após recarregar a conversa
-- [ ] atualizar schemas e testes de persistência/API do chat para o novo campo de duração
-- [ ] rodar `pytest -q`, `ruff check src tests`, `npm test` e `npm run build`
+- [x] medir a duração de cada turno do agente e persistir o tempo junto à mensagem do assistente no histórico
+- [x] expor o tempo decorrido na API/histórico do chat e exibi-lo no rodapé de cada resposta do agente, inclusive após recarregar a conversa
+- [x] atualizar schemas e testes de persistência/API do chat para o novo campo de duração
+- [x] rodar `pytest -q`, `ruff check src tests`, `npm test` e `npm run build`
 
 **Definição de concluída:** cada resposta do agente exibe seu tempo decorrido no rodapé, persistido entre recargas, com todos os testes e builds verdes.
