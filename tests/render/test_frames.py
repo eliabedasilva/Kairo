@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 from PIL import Image
 
@@ -105,8 +106,19 @@ def test_score_prefers_sharp_and_face():
     assert score_frame(flat, True) > score_frame(flat, False)
 
 
+def _fake_frames(timestamps, *, missing=()):
+    missing_set = {float(value) for value in missing}
+    return {
+        float(timestamp): _wide()
+        for timestamp in timestamps
+        if float(timestamp) not in missing_set
+    }
+
+
 def test_extract_candidates_returns_cropped_scored_frames(monkeypatch):
-    monkeypatch.setattr(frames_mod, "extract_frame", lambda video, ts: _wide())
+    monkeypatch.setattr(
+        frames_mod, "extract_frames", lambda video, timestamps: _fake_frames(timestamps)
+    )
     candidates = extract_candidates(
         "fake.mp4", 10.0, 12.0, n=5, face_detector=lambda image: None
     )
@@ -119,7 +131,9 @@ def test_extract_candidates_returns_cropped_scored_frames(monkeypatch):
 
 
 def test_extract_candidates_records_detected_face(monkeypatch):
-    monkeypatch.setattr(frames_mod, "extract_frame", lambda video, ts: _wide())
+    monkeypatch.setattr(
+        frames_mod, "extract_frames", lambda video, timestamps: _fake_frames(timestamps)
+    )
     detected = _face(150, 60, 60, 60)
     candidates = extract_candidates(
         "fake.mp4", 10.0, 12.0, n=3, face_detector=lambda image: detected
@@ -132,15 +146,12 @@ def test_extract_candidates_records_detected_face(monkeypatch):
 
 
 def test_extract_candidates_skips_unreadable_timestamps(monkeypatch):
-    calls = {"n": 0}
+    first = list_candidates(10.0, 12.0, n=5)[0]
 
-    def fake_extract(video, timestamp):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise ValueError("cannot read")
-        return _wide()
+    def fake_frames(video, timestamps):
+        return _fake_frames(timestamps, missing=(first,))
 
-    monkeypatch.setattr(frames_mod, "extract_frame", fake_extract)
+    monkeypatch.setattr(frames_mod, "extract_frames", fake_frames)
     candidates = extract_candidates(
         "fake.mp4", 10.0, 12.0, n=5, face_detector=lambda image: None
     )
@@ -148,10 +159,10 @@ def test_extract_candidates_skips_unreadable_timestamps(monkeypatch):
 
 
 def test_extract_candidates_raises_when_nothing_is_readable(monkeypatch):
-    def fake_extract(video, timestamp):
-        raise ValueError("cannot read")
+    def fake_frames(video, timestamps):
+        return {}
 
-    monkeypatch.setattr(frames_mod, "extract_frame", fake_extract)
+    monkeypatch.setattr(frames_mod, "extract_frames", fake_frames)
     try:
         extract_candidates("fake.mp4", 10.0, 12.0, n=5, face_detector=lambda image: None)
     except ValueError as error:
@@ -163,10 +174,11 @@ def test_extract_candidates_raises_when_nothing_is_readable(monkeypatch):
 def test_extract_best_frame_picks_highest_score(monkeypatch):
     timestamps = list_candidates(10.0, 12.0, n=5)
 
-    def fake_extract(video, timestamp):
-        # Encode the timestamp in the red channel so we can tell frames apart.
-        value = round(timestamp * 10) % 256
-        return Image.new("RGB", (320, 200), (value, 0, 0))
+    def fake_frames(video, requested):
+        return {
+            float(ts): Image.new("RGB", (320, 200), (round(float(ts) * 10) % 256, 0, 0))
+            for ts in requested
+        }
 
     scores = [10.0, 50.0, 30.0, 5.0, 40.0]
     calls = {"i": 0}
@@ -176,9 +188,69 @@ def test_extract_best_frame_picks_highest_score(monkeypatch):
         calls["i"] += 1
         return scores[index] if index < len(scores) else 0.0
 
-    monkeypatch.setattr(frames_mod, "extract_frame", fake_extract)
+    monkeypatch.setattr(frames_mod, "extract_frames", fake_frames)
     monkeypatch.setattr(frames_mod, "score_frame", fake_score)
     out = extract_best_frame("fake.mp4", 10.0, 12.0, n=5, face_detector=lambda image: None)
 
     assert out.size == (200, 200)
     assert out.getpixel((0, 0))[0] == round(timestamps[1] * 10) % 256
+
+
+def test_frame_reader_reuses_one_capture_and_groups_nearby_timestamps(monkeypatch):
+    class _FakeCapture:
+        def __init__(self, path):
+            self.path = path
+            self.position = 0
+            self.reads = 0
+            self.grabs = 0
+            self.seeks: list[int] = []
+
+        def isOpened(self):
+            return True
+
+        def get(self, prop):
+            if prop == cv2.CAP_PROP_FPS:
+                return 10.0
+            return float(self.position)
+
+        def set(self, prop, value):
+            if prop == cv2.CAP_PROP_POS_FRAMES:
+                self.seeks.append(int(value))
+                self.position = int(value)
+            return True
+
+        def grab(self):
+            self.grabs += 1
+            self.position += 1
+            return True
+
+        def read(self):
+            self.reads += 1
+            frame = np.full((4, 4, 3), self.position % 256, dtype=np.uint8)
+            self.position += 1
+            return True, frame
+
+        def release(self):
+            pass
+
+    created: list[_FakeCapture] = []
+
+    def factory(path):
+        capture = _FakeCapture(path)
+        created.append(capture)
+        return capture
+
+    monkeypatch.setattr(cv2, "VideoCapture", factory)
+
+    frames = frames_mod.extract_frames("clip.mp4", [3.0, 3.5, 3.6, 10.0])
+
+    assert len(created) == 1
+    capture = created[0]
+    assert capture.seeks == [30, 100]
+    assert capture.grabs == 4
+    assert set(frames) == {3.0, 3.5, 3.6, 10.0}
+    # Frame 35 corresponds to 3.5s after seeking to frame 30 and grabbing 4 frames.
+    assert frames[3.0].getpixel((0, 0))[0] == 30
+    assert frames[3.5].getpixel((0, 0))[0] == 35
+    assert frames[3.6].getpixel((0, 0))[0] == 36
+    assert frames[10.0].getpixel((0, 0))[0] == 100

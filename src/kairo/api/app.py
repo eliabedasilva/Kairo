@@ -62,6 +62,13 @@ def create_app(
     application.state.run_turn = run_turn or run_chat_turn
     application.state.run_turn_stream = run_turn_stream or run_chat_turn_stream
     application.state.run_lock = threading.Lock()
+    application.state.preview_job = {
+        "active": False,
+        "completed_panels": 0,
+        "total_panels": 0,
+        "started_at_ms": None,
+    }
+    application.state.preview_job_lock = threading.Lock()
     application.state.settings_path = (
         Path(settings_path) if settings_path is not None else DEFAULT_SETTINGS_PATH
     )

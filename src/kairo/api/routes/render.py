@@ -2,6 +2,8 @@
 
 import io
 import logging
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -11,7 +13,11 @@ from fastapi.responses import FileResponse, Response
 from kairo.api.deps import mutation_lock
 from kairo.api.errors import ApiError
 from kairo.api.render_view import build_render_state
-from kairo.api.schemas import RenderStateResponse, SelectionRequest
+from kairo.api.schemas import (
+    PreviewGenerationStatus,
+    RenderStateResponse,
+    SelectionRequest,
+)
 from kairo.render.compose import render_cut
 from kairo.render.preview import build_preview, load_render_file, set_selection
 from kairo.run.errors import RunError
@@ -24,6 +30,37 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/render", tags=["render"])
 
 _NO_STORE = {"Cache-Control": "no-store"}
+
+_PREVIEW_JOB_DEFAULT = {
+    "active": False,
+    "completed_panels": 0,
+    "total_panels": 0,
+    "started_at_ms": None,
+}
+
+
+def _preview_job_state(request: Request) -> tuple[dict, threading.Lock]:
+    state = getattr(request.app.state, "preview_job", None)
+    if state is None:
+        state = dict(_PREVIEW_JOB_DEFAULT)
+        request.app.state.preview_job = state
+    lock = getattr(request.app.state, "preview_job_lock", None)
+    if lock is None:
+        lock = threading.Lock()
+        request.app.state.preview_job_lock = lock
+    return state, lock
+
+
+def _snapshot_preview_job(request: Request) -> dict:
+    state, lock = _preview_job_state(request)
+    with lock:
+        return dict(state)
+
+
+def _update_preview_job(request: Request, **updates: object) -> None:
+    state, lock = _preview_job_state(request)
+    with lock:
+        state.update(updates)
 
 
 def _paths(request: Request) -> RunPaths:
@@ -149,6 +186,12 @@ def get_render(request: Request) -> dict:
     return build_render_state(_paths(request))
 
 
+@router.get("/previews/status", response_model=PreviewGenerationStatus)
+def get_previews_status(request: Request) -> dict:
+    """Return whether preview generation is running and its panel progress."""
+    return _snapshot_preview_job(request)
+
+
 @router.post("/previews", response_model=RenderStateResponse)
 def generate_previews(request: Request) -> dict:
     """Build candidate frames for every confirmed cut and persist the artifact."""
@@ -156,29 +199,49 @@ def generate_previews(request: Request) -> dict:
 
     with mutation_lock(request):
         video = _require_preview_inputs(paths)
+        started_at_ms = int(time.time() * 1000)
+        _update_preview_job(
+            request,
+            active=True,
+            completed_panels=0,
+            total_panels=0,
+            started_at_ms=started_at_ms,
+        )
+
+        def on_progress(completed: int, total: int) -> None:
+            _update_preview_job(
+                request,
+                completed_panels=completed,
+                total_panels=total,
+            )
+
         try:
-            build_preview(
-                video,
-                paths.transcript,
-                paths.panels,
-                render_path=paths.render,
-                output_dir=paths.preview_dir,
-            )
-        except FileNotFoundError as exc:
-            raise ApiError(409, "missing_input", str(exc)) from exc
-        except ValueError as exc:
-            raise ApiError(
-                422,
-                "invalid_panels",
-                "The confirmed panels or render settings are invalid.",
-            ) from exc
-        except Exception as exc:
-            logger.exception(
-                "preview generation failed (%s)", type(exc).__name__
-            )
-            raise ApiError(
-                500, "internal_error", "Preview generation failed."
-            ) from exc
+            try:
+                build_preview(
+                    video,
+                    paths.transcript,
+                    paths.panels,
+                    render_path=paths.render,
+                    output_dir=paths.preview_dir,
+                    on_progress=on_progress,
+                )
+            except FileNotFoundError as exc:
+                raise ApiError(409, "missing_input", str(exc)) from exc
+            except ValueError as exc:
+                raise ApiError(
+                    422,
+                    "invalid_panels",
+                    "The confirmed panels or render settings are invalid.",
+                ) from exc
+            except Exception as exc:
+                logger.exception(
+                    "preview generation failed (%s)", type(exc).__name__
+                )
+                raise ApiError(
+                    500, "internal_error", "Preview generation failed."
+                ) from exc
+        finally:
+            _update_preview_job(request, **_PREVIEW_JOB_DEFAULT)
 
     return build_render_state(paths)
 

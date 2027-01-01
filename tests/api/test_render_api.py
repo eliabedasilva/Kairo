@@ -115,6 +115,64 @@ def test_render_state_returns_the_read_model(api):
     )
 
 
+def test_previews_status_is_idle_by_default(api):
+    response = api.client.get("/api/render/previews/status")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "active": False,
+        "completed_panels": 0,
+        "total_panels": 0,
+        "started_at_ms": None,
+    }
+
+
+def test_previews_status_tracks_progress_and_clears_after_success(api, monkeypatch):
+    _write_video(api)
+    _write_transcript(api)
+    _write_panels(api)
+    observed: dict[str, object] = {}
+
+    def fake_build(
+        video,
+        transcript,
+        panels,
+        render_path=None,
+        *,
+        output_dir=None,
+        on_progress=None,
+        **kwargs,
+    ):
+        assert on_progress is not None
+        on_progress(1, 6)
+        observed["mid"] = dict(api.app.state.preview_job)
+        on_progress(2, 6)
+        observed["later"] = dict(api.app.state.preview_job)
+        _write_json(Path(render_path), [_render_cut()])
+        return [_render_cut()]
+
+    monkeypatch.setattr(render_routes, "build_preview", fake_build)
+
+    response = api.client.post("/api/render/previews")
+
+    assert response.status_code == 200
+    mid = observed["mid"]
+    assert isinstance(mid, dict)
+    assert mid["active"] is True
+    assert mid["completed_panels"] == 1
+    assert mid["total_panels"] == 6
+    assert isinstance(mid["started_at_ms"], int)
+    later = observed["later"]
+    assert isinstance(later, dict)
+    assert later["completed_panels"] == 2
+    assert api.client.get("/api/render/previews/status").json() == {
+        "active": False,
+        "completed_panels": 0,
+        "total_panels": 0,
+        "started_at_ms": None,
+    }
+
+
 def test_previews_requires_video_transcript_and_panels(api):
     assert api.client.post("/api/render/previews").json()["error"]["code"] == (
         "missing_video"
@@ -187,6 +245,7 @@ def test_previews_maps_invalid_panels_and_missing_inputs(api, monkeypatch):
     response = api.client.post("/api/render/previews")
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "invalid_panels"
+    assert api.client.get("/api/render/previews/status").json()["active"] is False
 
     def fail_missing(*args, **kwargs):
         raise FileNotFoundError("gone")
@@ -195,6 +254,7 @@ def test_previews_maps_invalid_panels_and_missing_inputs(api, monkeypatch):
     response = api.client.post("/api/render/previews")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "missing_input"
+    assert api.client.get("/api/render/previews/status").json()["active"] is False
 
 
 def test_selection_persists_and_invalidates_the_output(api):

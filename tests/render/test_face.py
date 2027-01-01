@@ -79,6 +79,33 @@ def test_detect_face_parses_the_best_face(tmp_path, monkeypatch):
     assert face.center == (125.0, 60.0)
 
 
+def test_detect_face_downscales_large_images_and_scales_boxes_back(
+    tmp_path, monkeypatch
+):
+    model = _model(tmp_path)
+    sizes: list[tuple[int, int]] = []
+
+    def factory(*args):
+        sizes.append(args[2])
+        return _Detector([_row(50, 25, 25, 25, 0.9)])
+
+    monkeypatch.setattr(face_mod.cv2, "FaceDetectorYN_create", factory)
+    large = Image.new("RGB", (1920, 1080), (10, 120, 200))
+
+    face = detect_face(large, model_path=model, download=False)
+
+    assert sizes == [(960, 540)]
+    assert face == Face(
+        x=100,
+        y=50,
+        width=50,
+        height=50,
+        right_eye=(120, 70),
+        left_eye=(130, 70),
+        score=0.9,
+    )
+
+
 def test_detect_face_returns_none_when_no_face_is_found(tmp_path, monkeypatch):
     model = _model(tmp_path)
     detector = _Detector([])

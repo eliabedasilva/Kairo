@@ -1,12 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
+  ApiRequestError,
   errorText,
   downloadRender,
   generatePreviews,
+  getPreviewStatus,
   getRenderState,
   renderCut,
   selectCandidate,
+  type PreviewGenerationStatus,
   type RenderCut,
   type RenderCutStatus,
   type RenderPanel,
@@ -129,6 +132,9 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewStatus, setPreviewStatus] =
+    useState<PreviewGenerationStatus | null>(null);
+  const [previewStartedAt, setPreviewStartedAt] = useState<number | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [confirmRegenerate, setConfirmRegenerate] = useState(false);
   const [generationSummary, setGenerationSummary] =
@@ -143,6 +149,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
 
   const { showToast } = useToast();
+  const localRequestRef = useRef(false);
 
   function applyState(next: RenderState, resetChecks = false) {
     setState(next);
@@ -184,7 +191,12 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     setLoading(true);
     setLoadError(null);
     try {
-      applyState(await getRenderState(), true);
+      const [next, status] = await Promise.all([
+        getRenderState(),
+        getPreviewStatus().catch(() => null),
+      ]);
+      applyState(next, true);
+      setPreviewStatus(status?.active ? status : null);
     } catch (error) {
       setLoadError(errorText(error));
     } finally {
@@ -197,13 +209,72 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     // Reload after a global Clear.
   }, [refreshVersion]);
 
+  const previewRunning = previewBusy || Boolean(previewStatus?.active);
+
+  useEffect(() => {
+    if (!previewRunning) {
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const job = await getPreviewStatus();
+        if (cancelled) {
+          return;
+        }
+        if (!job.active) {
+          if (!localRequestRef.current) {
+            try {
+              const next = await getRenderState();
+              if (cancelled) {
+                return;
+              }
+              applyState(next, true);
+              setPreviewStatus(null);
+              setPreviewBusy(false);
+              setPreviewStartedAt(null);
+            } catch (error) {
+              if (cancelled) {
+                return;
+              }
+              setPreviewStatus(null);
+              setPreviewBusy(false);
+              setPreviewStartedAt(null);
+              setPreviewError(errorText(error));
+            }
+            return;
+          }
+        } else {
+          setPreviewStatus(job);
+        }
+      } catch {
+        // Keep polling through transient failures while generation runs.
+      }
+      if (!cancelled) {
+        timer = window.setTimeout(poll, 600);
+      }
+    };
+    timer = window.setTimeout(poll, 600);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [previewRunning]);
+
   async function handleGeneratePreviews(): Promise<boolean> {
+    const startedAt = Date.now();
+    localRequestRef.current = true;
     setPreviewBusy(true);
+    setPreviewStartedAt(startedAt);
     setPreviewError(null);
     setSelectionError(null);
     setGenerationSummary(null);
     try {
       const next = await generatePreviews();
+      setPreviewStatus(null);
       applyState(next, true);
       const frames = next.cuts.reduce(
         (total, cut) =>
@@ -219,10 +290,24 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
       );
       return true;
     } catch (error) {
+      if (error instanceof ApiRequestError && error.code === "busy") {
+        try {
+          const job = await getPreviewStatus();
+          if (job.active) {
+            setPreviewStatus(job);
+            return true;
+          }
+        } catch {
+          // Fall through to the original busy error.
+        }
+      }
+      setPreviewStatus(null);
       setPreviewError(errorText(error));
       return false;
     } finally {
+      localRequestRef.current = false;
       setPreviewBusy(false);
+      setPreviewStartedAt(null);
     }
   }
 
@@ -384,7 +469,23 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
     renderedChecked.length === 1
       ? "Download image"
       : `Download ${renderedChecked.length} images (.zip)`;
-  const busy = previewBusy || isGenerating || downloading;
+  const busy = previewRunning || isGenerating || downloading;
+  const previewReattached = Boolean(previewStatus?.active) && !previewBusy;
+  const previewStep =
+    previewStatus && previewStatus.total_panels > 0
+      ? `Generating previews (${previewStatus.completed_panels} of ${previewStatus.total_panels} panels)`
+      : PREVIEW_STEPS[0];
+  const previewStartMs = previewStatus?.started_at_ms ?? previewStartedAt;
+  const previewProgress = previewRunning ? (
+    <>
+      {previewReattached && (
+        <StatusMessage tone="info">
+          Previews are already being generated.
+        </StatusMessage>
+      )}
+      <BusySteps steps={[previewStep]} active={0} startedAt={previewStartMs} />
+    </>
+  ) : null;
 
   return (
     <section
@@ -412,7 +513,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
         <StatusMessage
           tone="error"
           actions={
-            canGeneratePreviews && !previewBusy
+            canGeneratePreviews && !previewRunning
               ? [
                   {
                     label: "Generate previews",
@@ -462,13 +563,11 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
             <button
               type="button"
               onClick={() => void handleGeneratePreviews()}
-              disabled={previewBusy || !canGeneratePreviews}
+              disabled={previewRunning || !canGeneratePreviews}
             >
-              {previewBusy ? "Generating previews…" : "Generate previews"}
+              {previewRunning ? "Generating previews…" : "Generate previews"}
             </button>
-            {previewBusy && (
-              <BusySteps steps={PREVIEW_STEPS} active={0} />
-            )}
+            {previewProgress}
           </div>
         )}
 
@@ -484,15 +583,17 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                 <button
                   type="button"
                   onClick={() => void handleGeneratePreviews()}
-                  disabled={previewBusy || !canGeneratePreviews}
+                  disabled={previewRunning || !canGeneratePreviews}
                 >
-                  {previewBusy ? "Generating…" : "Generate previews"}
+                  {previewRunning ? "Generating…" : "Generate previews"}
                 </button>
               </div>
-              {previewBusy && (
-                <BusySteps steps={PREVIEW_STEPS} active={0} />
-              )}
+              {previewProgress}
             </>
+          )}
+
+          {previewRunning && !previewsStale && (
+            <div className="previews-banner">{previewProgress}</div>
           )}
 
           {hasIncomplete && (
@@ -563,7 +664,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                               className="key-action"
                               onClick={() => void generateCuts([cut])}
                               disabled={
-                                isGenerating || previewBusy || previewsStale
+                                isGenerating || previewRunning || previewsStale
                               }
                             >
                               Retry
@@ -632,7 +733,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
                           !panelBusy &&
                           !previewsStale &&
                           !isGenerating &&
-                          !previewBusy;
+                          !previewRunning;
                         const imageMissing = candidate
                           ? failedImages.has(candidate.image)
                           : false;
@@ -768,10 +869,10 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
           title="Regenerate previews?"
           confirmLabel="Regenerate previews"
           busyLabel="Regenerating…"
-          busy={previewBusy}
+          busy={previewRunning}
           error={previewError}
           onCancel={() => {
-            if (!previewBusy) {
+            if (!previewRunning) {
               setConfirmRegenerate(false);
             }
           }}
@@ -783,7 +884,7 @@ export default function PreviewsTab({ refreshVersion = 0 }: PreviewsTabProps) {
             number of frames, update <strong>Candidate frames per panel</strong>{" "}
             in Settings first. The video and transcript are kept.
           </p>
-          {previewBusy && <BusySteps steps={PREVIEW_STEPS} active={0} />}
+          {previewProgress}
         </ConfirmDialog>
       )}
     </section>

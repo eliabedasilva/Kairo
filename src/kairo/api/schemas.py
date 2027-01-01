@@ -18,6 +18,7 @@ __all__ = [
     "ErrorInfo",
     "ErrorResponse",
     "KeyState",
+    "PreviewGenerationStatus",
     "RenderAvailability",
     "RenderCandidate",
     "RenderCut",
@@ -121,6 +122,13 @@ class RenderStateResponse(BaseModel):
     video: RenderAvailability
     transcript: RenderAvailability
     cuts: list[RenderCut]
+
+
+class PreviewGenerationStatus(BaseModel):
+    active: bool = False
+    completed_panels: int = 0
+    total_panels: int = 0
+    started_at_ms: int | None = None
 
 
 class SelectionRequest(BaseModel):

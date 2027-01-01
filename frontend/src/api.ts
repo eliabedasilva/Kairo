@@ -122,6 +122,13 @@ export interface RenderState {
   cuts: RenderCut[];
 }
 
+export interface PreviewGenerationStatus {
+  active: boolean;
+  completed_panels: number;
+  total_panels: number;
+  started_at_ms: number | null;
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
@@ -399,6 +406,10 @@ export function clearChat(): Promise<ClearResponse> {
 
 export function getRenderState(): Promise<RenderState> {
   return request<RenderState>("/api/render");
+}
+
+export function getPreviewStatus(): Promise<PreviewGenerationStatus> {
+  return request<PreviewGenerationStatus>("/api/render/previews/status");
 }
 
 export function generatePreviews(): Promise<RenderState> {

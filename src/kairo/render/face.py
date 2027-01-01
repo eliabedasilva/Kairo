@@ -38,6 +38,7 @@ MODEL_URL = (
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MODEL_DIR = PROJECT_ROOT / "models" / "yunet"
 DEFAULT_SCORE_THRESHOLD = 0.6
+MAX_DETECTION_SIDE = 960
 _MIN_MODEL_BYTES = 4096
 _LFS_POINTER_PREFIX = b"version https://git-lfs"
 
@@ -144,6 +145,16 @@ def detect_face(
         return None
 
     rgb = image.convert("RGB")
+    scale_x = 1.0
+    scale_y = 1.0
+    longest_side = max(rgb.size)
+    if longest_side > MAX_DETECTION_SIDE:
+        ratio = MAX_DETECTION_SIDE / longest_side
+        width = max(1, round(rgb.width * ratio))
+        height = max(1, round(rgb.height * ratio))
+        scale_x = rgb.width / width
+        scale_y = rgb.height / height
+        rgb = rgb.resize((width, height))
     detector = _get_detector(model, rgb.size, score_threshold, factory)
     bgr = cv2.cvtColor(np.asarray(rgb), cv2.COLOR_RGB2BGR)
     _, faces = detector.detect(bgr)
@@ -152,13 +163,28 @@ def detect_face(
 
     best = max(([float(value) for value in face] for face in faces), key=lambda values: values[-1])
     x, y, width, height = (round(value) for value in best[:4])
+    right_eye = (round(best[4]), round(best[5]))
+    left_eye = (round(best[6]), round(best[7]))
+    if scale_x != 1.0 or scale_y != 1.0:
+        x = round(x * scale_x)
+        y = round(y * scale_y)
+        width = round(width * scale_x)
+        height = round(height * scale_y)
+        right_eye = (
+            round(right_eye[0] * scale_x),
+            round(right_eye[1] * scale_y),
+        )
+        left_eye = (
+            round(left_eye[0] * scale_x),
+            round(left_eye[1] * scale_y),
+        )
     return Face(
         x=x,
         y=y,
         width=width,
         height=height,
-        right_eye=(round(best[4]), round(best[5])),
-        left_eye=(round(best[6]), round(best[7])),
+        right_eye=right_eye,
+        left_eye=left_eye,
         score=round(best[-1], 4),
     )
 
