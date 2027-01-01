@@ -140,3 +140,74 @@ def test_real_team_persists_the_conversation_across_instances(
         "fake reply",
     ]
     assert all(message["role"] in ("user", "assistant") for message in history)
+
+
+def test_chat_turn_persists_duration_for_each_assistant_reply(
+    tmp_path: Path, monkeypatch
+):
+    from kairo.api.routes.chat import run_chat_turn
+    from kairo.run.paths import RunPaths
+
+    for module in (transcript_mod, find_mod, panels_mod, team_mod):
+        monkeypatch.setattr(module, "build_model", _fake_model)
+
+    paths = RunPaths(root=tmp_path)
+    paths.transcripts_dir.mkdir(parents=True)
+    paths.transcript.write_text(
+        json.dumps(
+            [
+                {"start": 0.0, "end": 2.0, "text": "one"},
+                {"start": 2.0, "end": 4.0, "text": "two"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    chat = ChatStore(paths.chat)
+
+    result = run_chat_turn("first message", paths, chat)
+
+    history = chat.history()
+    assert [message["role"] for message in history] == ["user", "assistant"]
+    assert "duration_ms" not in history[0]
+    assert history[1]["content"] == "fake reply"
+    assert history[1]["duration_ms"] == result["duration_ms"]
+
+    restarted = ChatStore(paths.chat)
+    assert restarted.history()[1]["duration_ms"] == result["duration_ms"]
+
+
+def test_streaming_chat_turn_persists_duration_and_emits_done(
+    tmp_path: Path, monkeypatch
+):
+    from kairo.api.routes.chat import run_chat_turn_stream
+    from kairo.run.paths import RunPaths
+
+    for module in (transcript_mod, find_mod, panels_mod, team_mod):
+        monkeypatch.setattr(module, "build_model", _fake_model)
+
+    paths = RunPaths(root=tmp_path)
+    paths.transcripts_dir.mkdir(parents=True)
+    paths.transcript.write_text(
+        json.dumps(
+            [
+                {"start": 0.0, "end": 2.0, "text": "one"},
+                {"start": 2.0, "end": 4.0, "text": "two"},
+            ]
+        ),
+        encoding="utf-8",
+    )
+    chat = ChatStore(paths.chat)
+
+    events = list(run_chat_turn_stream("first message", paths, chat))
+
+    assert events[0] == {"type": "agent_start", "member": "Kairo Team"}
+    done = events[-1]
+    assert done["type"] == "done"
+    assert done["reply"] == "fake reply"
+    assert isinstance(done["duration_ms"], int)
+    assert "_run_id" not in done
+
+    history = chat.history()
+    assert [message["role"] for message in history] == ["user", "assistant"]
+    assert history[1]["content"] == "fake reply"
+    assert history[1]["duration_ms"] == done["duration_ms"]

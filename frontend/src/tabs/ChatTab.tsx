@@ -10,6 +10,7 @@ import {
   getState,
   sendChat,
   startChat,
+  streamChat,
   transcribeVideo,
   uploadVideo,
   type ChatMessage,
@@ -67,6 +68,18 @@ function isSupportedFile(file: File): boolean {
   return SUPPORTED_EXTENSIONS.some((extension) => name.endsWith(extension));
 }
 
+/** Format a turn duration as `Worked for 12.4s` / `Worked for 1m 05s`. */
+export function formatWorkedDuration(durationMs: number): string {
+  const tenths = Math.max(1, Math.round(Math.max(0, durationMs) / 100));
+  if (tenths < 600) {
+    return `${(tenths / 10).toFixed(1)}s`;
+  }
+  const totalSeconds = Math.floor(Math.max(0, durationMs) / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
+}
+
 function MarkdownLink({
   node,
   ...props
@@ -105,6 +118,7 @@ export default function ChatTab({
   const [dragActive, setDragActive] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
+  const [activeAgent, setActiveAgent] = useState<string | null>(null);
   const [sendError, setSendError] = useState<ChatFailure | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -124,6 +138,7 @@ export default function ChatTab({
       message.role === "assistant" ? index : last,
     -1,
   );
+  const workingAgent = activeAgent ?? "Kairo Team";
   const busyLabel =
     busy === "upload"
       ? "Saving…"
@@ -187,6 +202,16 @@ export default function ChatTab({
       applyState(await getState());
     } catch {
       // Keep the last known state; the next action refreshes it.
+    }
+  }
+
+  async function reloadConversation() {
+    await refreshState();
+    try {
+      const history = await getChat();
+      setMessages(history.messages);
+    } catch {
+      // Keep the local messages if history cannot be reloaded.
     }
   }
 
@@ -277,6 +302,28 @@ export default function ChatTab({
     }
   }
 
+  function appendTurn(
+    text: string,
+    result: { reply: string; member: string | null; duration_ms?: number | null },
+  ) {
+    const reply = result.reply.trim()
+      ? result.reply
+      : "The agent returned an empty reply.";
+    setMessages((current) => [
+      ...current,
+      { role: "user", content: text, created_at: null },
+      {
+        role: "assistant",
+        content: reply,
+        created_at: null,
+        member: result.member,
+        duration_ms: result.duration_ms ?? null,
+      },
+    ]);
+    setPendingMessage(null);
+    setActiveAgent(null);
+  }
+
   async function send() {
     const text = draft.trim();
     if (!text || sending || !started) {
@@ -287,29 +334,44 @@ export default function ChatTab({
     setActionError(null);
     setPendingMessage(text);
     setDraft("");
+    setActiveAgent(null);
+    let receivedStreamEvent = false;
     try {
-      const response = await sendChat(text);
-      const reply = response.reply.trim()
-        ? response.reply
-        : "The agent returned an empty reply.";
-      setMessages((current) => [
-        ...current,
-        { role: "user", content: text, created_at: null },
-        {
-          role: "assistant",
-          content: reply,
-          created_at: null,
-          member: response.member,
-        },
-      ]);
-      setPendingMessage(null);
+      let response: {
+        reply: string;
+        member: string | null;
+        duration_ms?: number | null;
+      };
+      try {
+        response = await streamChat(text, (event) => {
+          receivedStreamEvent = true;
+          if (event.type === "agent_start") {
+            setActiveAgent(event.member);
+          } else if (event.type === "agent_end") {
+            setActiveAgent(null);
+          }
+        });
+      } catch (streamError) {
+        if (receivedStreamEvent) {
+          setPendingMessage(null);
+          setActiveAgent(null);
+          setDraft(text);
+          setSendError(describeFailure(streamError));
+          await reloadConversation();
+          return;
+        }
+        response = await sendChat(text);
+      }
+      appendTurn(text, response);
       await refreshState();
     } catch (error) {
       setPendingMessage(null);
+      setActiveAgent(null);
       setDraft(text);
       setSendError(describeFailure(error));
     } finally {
       setSending(false);
+      setActiveAgent(null);
     }
   }
 
@@ -567,6 +629,11 @@ export default function ChatTab({
                           </button>
                         </div>
                       )}
+                    {typeof message.duration_ms === "number" && (
+                      <p className="message-worked">
+                        Worked for {formatWorkedDuration(message.duration_ms)}
+                      </p>
+                    )}
                   </div>
                 </li>
               ),
@@ -579,13 +646,15 @@ export default function ChatTab({
             {sending && (
               <li
                 className="message message--assistant is-working"
-                data-agent="team"
+                data-agent={agentKeyForName(workingAgent)}
               >
-                <AgentAvatar member="Kairo Team" working />
+                <AgentAvatar member={workingAgent} working />
                 <div className="message-body">
                   <div className="message-header">
-                    <span className="message-author">Kairo Team</span>
-                    <AgentWave member="Kairo Team" />
+                    <span className="message-author">
+                      {agentDisplayName(workingAgent)}
+                    </span>
+                    <AgentWave member={workingAgent} />
                   </div>
                   <p className="message-plain muted">
                     Thinking…{" "}

@@ -20,6 +20,7 @@ from kairo.agents.agent_team import (
     format_team_context,
     load_team_state,
     run_team_turn,
+    run_team_turn_stream,
 )
 from kairo.agents.prompts import (
     FIND_AGENT_NAME,
@@ -562,3 +563,107 @@ def test_run_team_turn_returns_member_only_for_a_single_member_response(
     result = run_team_turn("do everything", source)
     assert result["member"] is None
     assert result["reply"] == "done"
+
+
+def test_run_team_turn_stream_emits_agent_transitions_and_done(
+    tmp_path: Path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source)
+
+    def _fake_stream_run(self, message: str, **kwargs):
+        assert kwargs == {
+            "stream": True,
+            "stream_events": True,
+            "yield_run_output": True,
+        }
+        yield SimpleNamespace(event="TeamRunStarted", team_name=KAIRO_TEAM_NAME)
+        yield SimpleNamespace(
+            event="TeamToolCallStarted",
+            tool=SimpleNamespace(
+                tool_name="delegate_task_to_member",
+                tool_args={"member_id": "find-agent", "task": "find cuts"},
+            ),
+        )
+        yield SimpleNamespace(event="RunStarted", agent_name=FIND_AGENT_NAME)
+        yield SimpleNamespace(
+            event="RunContent", agent_name=FIND_AGENT_NAME, content="working"
+        )
+        yield SimpleNamespace(
+            event="RunCompleted", agent_name=FIND_AGENT_NAME, content="done"
+        )
+        yield SimpleNamespace(
+            event="TeamToolCallCompleted",
+            tool=SimpleNamespace(
+                tool_name="delegate_task_to_member",
+                tool_args={"member_id": "find-agent"},
+            ),
+        )
+        yield SimpleNamespace(
+            event="TeamRunCompleted",
+            content="done",
+            member_responses=[
+                _FakeMemberRun(agent_name=FIND_AGENT_NAME, content="done")
+            ],
+            run_id="run-123",
+        )
+        yield SimpleNamespace(
+            content="done",
+            member_responses=[
+                _FakeMemberRun(agent_name=FIND_AGENT_NAME, content="done")
+            ],
+            run_id="run-123",
+        )
+
+    monkeypatch.setattr(tmod.Team, "run", _fake_stream_run)
+    team = build_kairo_team(source)
+
+    events = list(run_team_turn_stream("find cuts", source, team=team))
+
+    assert [(event["type"], event.get("member")) for event in events] == [
+        ("agent_start", KAIRO_TEAM_NAME),
+        ("agent_end", KAIRO_TEAM_NAME),
+        ("agent_start", FIND_AGENT_NAME),
+        ("agent_end", FIND_AGENT_NAME),
+        ("agent_start", KAIRO_TEAM_NAME),
+        ("agent_end", KAIRO_TEAM_NAME),
+        ("done", FIND_AGENT_NAME),
+    ]
+    done = events[-1]
+    assert done["type"] == "done"
+    assert done["reply"] == "done"
+    assert done["member"] == FIND_AGENT_NAME
+    assert done["_run_id"] == "run-123"
+    assert isinstance(done["duration_ms"], int)
+    assert done["state"]["find"]["counts"]["proposed"] == 0
+
+
+def test_run_team_turn_stream_maps_provider_errors_and_restores_turn_flags(
+    tmp_path: Path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    _stub_models(monkeypatch)
+    source = tmp_path / "clip.json"
+    _write_transcript(source)
+
+    def _failing_stream_run(self, message: str, **kwargs):
+        assert getattr(self, "_kairo_autonomous_mode", False) is True
+        yield SimpleNamespace(event="TeamRunStarted", team_name=KAIRO_TEAM_NAME)
+        yield SimpleNamespace(
+            event="TeamRunError",
+            content="429 Too Many Requests",
+            error_type="ModelRateLimitError",
+        )
+
+    monkeypatch.setattr(tmod.Team, "run", _failing_stream_run)
+    team = build_kairo_team(source)
+
+    with pytest.raises(RuntimeError, match="rate limit"):
+        list(run_team_turn_stream("faça tudo sozinho", source, team=team))
+
+    assert team.tool_call_limit is None
+    assert getattr(team, "_kairo_autonomous_mode", False) is False

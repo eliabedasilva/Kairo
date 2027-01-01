@@ -12,6 +12,8 @@ import json
 import re
 import shutil
 import tempfile
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
@@ -49,6 +51,7 @@ __all__ = [
     "format_team_context",
     "load_team_state",
     "run_team_turn",
+    "run_team_turn_stream",
 ]
 
 AUTONOMOUS_TOOL_CALL_LIMIT = DEFAULT_AUTONOMOUS_TOOL_CALL_LIMIT
@@ -459,6 +462,71 @@ def _extract_routed_member(response: object) -> str | None:
     return None
 
 
+def _member_display_name(member_id: object) -> str | None:
+    """Resolve an Agno member id/slug (for example `find-agent`) to its name."""
+    cleaned = str(member_id or "").strip()
+    if not cleaned:
+        return None
+    known_names = (
+        TRANSCRIPT_REVIEW_AGENT_NAME,
+        FIND_AGENT_NAME,
+        PANELS_AGENT_NAME,
+        KAIRO_TEAM_NAME,
+    )
+    lowered = cleaned.lower()
+    for name in known_names:
+        if lowered in {name.lower(), name.lower().replace(" ", "-")}:
+            return name
+    return cleaned.replace("_", " ").replace("-", " ").title()
+
+
+def _stream_event_name(event: object) -> str:
+    return str(getattr(event, "event", "") or "")
+
+
+def _is_final_team_output(item: object) -> bool:
+    """Agno yields the final TeamRunOutput after the event stream when requested."""
+    return (
+        not getattr(item, "event", None)
+        and hasattr(item, "content")
+        and (hasattr(item, "member_responses") or hasattr(item, "run_id"))
+    )
+
+
+def _delegate_member_from_event(event: object) -> str | None:
+    """Return the target member name for a delegate tool call, when present."""
+    tool = getattr(event, "tool", None)
+    if tool is None:
+        return None
+    tool_name = str(getattr(tool, "tool_name", "") or "").lower()
+    if tool_name != "delegate_task_to_member":
+        return None
+    args = getattr(tool, "tool_args", None)
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            args = {}
+    if not isinstance(args, dict):
+        return None
+    return _member_display_name(args.get("member_id"))
+
+
+def _stream_error_message(event: object) -> str:
+    error_type = str(getattr(event, "error_type", "") or "")
+    text = str(getattr(event, "content", "") or "").strip()
+    if "RateLimit" in error_type or "429" in text or "rate limit" in text.lower():
+        return (
+            "The model provider rate limit was reached (429). Wait and try again; "
+            "completed stages were saved and will not be repeated."
+        )
+    detail = text or "unknown error"
+    return (
+        f"The model provider failed: {detail}. Completed stages were saved and "
+        "will not be repeated."
+    )
+
+
 def run_team_turn(
     message: str,
     transcript_path: str | Path,
@@ -482,6 +550,7 @@ def run_team_turn(
     (for example HTTP 429) are surfaced as a clear RuntimeError after the current
     state is preserved; completed stages are never repeated automatically.
     """
+    started = time.perf_counter()
     cleaned_message = str(message or "").strip()
     if not cleaned_message:
         raise ValueError("message must not be empty")
@@ -554,10 +623,177 @@ def run_team_turn(
     active_team.additional_context = format_team_context(
         state, autonomous=False, initial_message=resolved_initial
     )
+    duration_ms = max(0, round((time.perf_counter() - started) * 1000))
     return {
         "reply": reply,
         "member": _extract_routed_member(response),
         "state": state,
+        "duration_ms": duration_ms,
+        "run_id": getattr(response, "run_id", None),
+    }
+
+
+def run_team_turn_stream(
+    message: str,
+    transcript_path: str | Path,
+    *,
+    team: Team | None = None,
+    suggestions_path: str | Path | None = None,
+    reviewed_path: str | Path | None = None,
+    candidates_path: str | Path | None = None,
+    cuts_path: str | Path | None = None,
+    panel_candidates_path: str | Path | None = None,
+    panels_path: str | Path | None = None,
+    provider: str | None = None,
+    model_id: str | None = None,
+    initial_message: str | None = None,
+    started_at: float | None = None,
+) -> Iterator[dict]:
+    """Stream normalized agent activity events for one chat turn.
+
+    Yields `agent_start` / `agent_end` events as the Agno Team delegates work
+    and finishes with a `done` event containing reply, member, state, duration
+    and the persisted run id. The sync `run_team_turn` contract is preserved.
+    """
+    started = time.perf_counter() if started_at is None else started_at
+    cleaned_message = str(message or "").strip()
+    if not cleaned_message:
+        raise ValueError("message must not be empty")
+
+    active_team = (
+        team
+        if team is not None
+        else build_kairo_team(
+            transcript_path,
+            suggestions_path=suggestions_path,
+            reviewed_path=reviewed_path,
+            candidates_path=candidates_path,
+            cuts_path=cuts_path,
+            panel_candidates_path=panel_candidates_path,
+            panels_path=panels_path,
+            provider=provider,
+            model_id=model_id,
+            initial_message=initial_message,
+        )
+    )
+    if initial_message is not None:
+        active_team._kairo_initial_message = str(initial_message).strip() or None
+    resolved_initial = getattr(active_team, "_kairo_initial_message", None)
+    autonomous = detect_autonomous_request(cleaned_message)
+    previous_autonomous = bool(getattr(active_team, "_kairo_autonomous_mode", False))
+    previous_tool_call_limit = getattr(active_team, "tool_call_limit", None)
+    active_team._kairo_autonomous_mode = autonomous
+    if autonomous:
+        active_team.tool_call_limit = load_settings().autonomous_tool_call_limit
+    state_before = load_team_state(
+        transcript_path,
+        suggestions_path=suggestions_path,
+        reviewed_path=reviewed_path,
+        candidates_path=candidates_path,
+        cuts_path=cuts_path,
+        panel_candidates_path=panel_candidates_path,
+        panels_path=panels_path,
+    )
+    active_team.additional_context = format_team_context(
+        state_before,
+        autonomous=autonomous,
+        initial_message=resolved_initial,
+    )
+
+    current_member = KAIRO_TEAM_NAME
+    final_response: object | None = None
+    completed_event: object | None = None
+    stream: object | None = None
+    try:
+        try:
+            stream = active_team.run(
+                cleaned_message,
+                stream=True,
+                stream_events=True,
+                yield_run_output=True,
+            )
+            yield {"type": "agent_start", "member": current_member}
+            for item in stream:
+                if _is_final_team_output(item):
+                    final_response = item
+                    continue
+                event_name = _stream_event_name(item)
+                if not event_name:
+                    continue
+                if event_name == "TeamRunError":
+                    raise RuntimeError(_stream_error_message(item))
+                if event_name == "TeamRunCompleted":
+                    completed_event = item
+                    continue
+
+                next_member: str | None = None
+                tool = getattr(item, "tool", None)
+                tool_name = str(getattr(tool, "tool_name", "") or "").lower()
+                if event_name == "TeamToolCallStarted":
+                    next_member = _delegate_member_from_event(item)
+                elif event_name == "TeamToolCallCompleted" and tool_name in {
+                    "delegate_task_to_member",
+                    "delegate_task_to_members",
+                }:
+                    next_member = KAIRO_TEAM_NAME
+                elif event_name == "RunStarted":
+                    agent_name = getattr(item, "agent_name", None)
+                    if agent_name:
+                        next_member = str(agent_name)
+                elif (
+                    event_name in {"RunCompleted", "RunCancelled", "RunError"}
+                    and getattr(item, "agent_name", None)
+                ) or event_name == "TeamRunStarted":
+                    next_member = KAIRO_TEAM_NAME
+
+                if next_member and next_member != current_member:
+                    yield {"type": "agent_end", "member": current_member}
+                    current_member = next_member
+                    yield {"type": "agent_start", "member": current_member}
+        except ModelRateLimitError as exc:
+            raise RuntimeError(
+                "The model provider rate limit was reached (429). Wait and try again; "
+                "completed stages were saved and will not be repeated."
+            ) from exc
+        except ModelProviderError as exc:
+            raise RuntimeError(
+                f"The model provider failed ({getattr(exc, 'status_code', 'unknown')}): "
+                f"{getattr(exc, 'message', str(exc))}. Completed stages were saved and "
+                "will not be repeated."
+            ) from exc
+    finally:
+        if stream is not None:
+            close_stream = getattr(stream, "close", None)
+            if callable(close_stream):
+                close_stream()
+        active_team._kairo_autonomous_mode = previous_autonomous
+        active_team.tool_call_limit = previous_tool_call_limit
+
+    response = final_response if final_response is not None else completed_event
+    if response is None:
+        raise RuntimeError("The team returned no response.")
+    reply = str(getattr(response, "content", "") or "").strip()
+    state = load_team_state(
+        transcript_path,
+        suggestions_path=suggestions_path,
+        reviewed_path=reviewed_path,
+        candidates_path=candidates_path,
+        cuts_path=cuts_path,
+        panel_candidates_path=panel_candidates_path,
+        panels_path=panels_path,
+    )
+    active_team.additional_context = format_team_context(
+        state, autonomous=False, initial_message=resolved_initial
+    )
+    duration_ms = max(0, round((time.perf_counter() - started) * 1000))
+    yield {"type": "agent_end", "member": current_member}
+    yield {
+        "type": "done",
+        "reply": reply,
+        "member": _extract_routed_member(response),
+        "state": state,
+        "duration_ms": duration_ms,
+        "_run_id": getattr(response, "run_id", None),
     }
 
 

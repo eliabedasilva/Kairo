@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ApiRequestError, downloadRender } from "./api";
+import { ApiRequestError, downloadRender, streamChat } from "./api";
+import type { ChatStreamEvent } from "./api";
 
 interface DownloadEnvironment {
   download: () => string | null;
@@ -139,5 +140,95 @@ describe("downloadRender", () => {
     );
 
     await expect(downloadRender(["C9"])).rejects.toThrow("Unknown cut: C9.");
+  });
+});
+
+function streamResponse(chunks: string[]): Response {
+  const encoder = new TextEncoder();
+  let index = 0;
+  const reader = {
+    read: async () => {
+      if (index >= chunks.length) {
+        return { done: true, value: undefined };
+      }
+      return { done: false, value: encoder.encode(chunks[index++]) };
+    },
+    releaseLock: vi.fn(),
+    cancel: vi.fn(async () => {}),
+  };
+  return {
+    ok: true,
+    status: 200,
+    body: { getReader: () => reader },
+  } as unknown as Response;
+}
+
+describe("streamChat", () => {
+  it("parses NDJSON events split across chunks and returns the done payload", async () => {
+    const fetchMock = vi.fn(async () =>
+      streamResponse([
+        '{"type":"agent_start","member":"Kairo Team"}\n{"type":"agent_st',
+        'art","member":"Find Agent"}\n',
+        '{"type":"done","reply":"ok","member":"Find Agent","state":{"x":1},"duration_ms":12400}\n',
+      ]),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const events: ChatStreamEvent[] = [];
+
+    const result = await streamChat("Find cuts", (event) => events.push(event));
+
+    expect(result).toEqual({
+      reply: "ok",
+      member: "Find Agent",
+      state: { x: 1 },
+      duration_ms: 12400,
+    });
+    expect(events.map((event) => event.type)).toEqual([
+      "agent_start",
+      "agent_start",
+      "done",
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/chat/stream",
+      expect.objectContaining({ method: "POST" }),
+    );
+  });
+
+  it("reports the error event and throws an API error", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        streamResponse([
+          '{"type":"agent_start","member":"Kairo Team"}\n',
+          '{"type":"error","code":"provider_error","message":"Provider down."}\n',
+        ]),
+      ),
+    );
+    const events: ChatStreamEvent[] = [];
+
+    await expect(
+      streamChat("hello", (event) => events.push(event)),
+    ).rejects.toMatchObject({
+      status: 502,
+      code: "provider_error",
+      message: "Provider down.",
+    });
+    expect(events.map((event) => event.type)).toEqual([
+      "agent_start",
+      "error",
+    ]);
+  });
+
+  it("fails when the stream ends before the done event", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        streamResponse(['{"type":"agent_start","member":"Kairo Team"}\n']),
+      ),
+    );
+
+    await expect(streamChat("hello", () => {})).rejects.toMatchObject({
+      code: "stream_interrupted",
+    });
   });
 });

@@ -41,6 +41,7 @@ class ChatMessage(BaseModel):
     content: str
     created_at: int | None = None
     member: str | None = None
+    duration_ms: int | None = None
 
 
 class ChatHistoryResponse(BaseModel):
@@ -51,6 +52,7 @@ class ChatResponse(BaseModel):
     reply: str
     member: str | None = None
     state: dict
+    duration_ms: int | None = None
 
 
 class ChatStartRequest(BaseModel):

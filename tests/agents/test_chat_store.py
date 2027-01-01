@@ -197,3 +197,27 @@ def test_history_includes_the_routed_member_when_unambiguous(tmp_path: Path):
             "member": "Find Agent",
         },
     ]
+
+
+def test_record_turn_duration_persists_and_attaches_to_assistant_message(
+    tmp_path: Path,
+):
+    path = tmp_path / "chat"
+    store = ChatStore(path)
+    store.set_initial_message("initial table")
+    _seed(store, run_id="r1")
+
+    store.record_turn_duration("r1", 12400)
+
+    history = store.history()
+    assert "duration_ms" not in history[0]
+    assert "duration_ms" not in history[1]
+    assert history[2]["duration_ms"] == 12400
+
+    restarted = ChatStore(path)
+    assert restarted.history()[2]["duration_ms"] == 12400
+    assert (path / "turn_durations.json").is_file()
+
+    restarted.clear()
+    assert not (path / "turn_durations.json").exists()
+    assert ChatStore(path).history() == []
