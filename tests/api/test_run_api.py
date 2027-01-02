@@ -71,6 +71,70 @@ def test_transcribe_without_video_returns_missing_video(api: ApiHarness):
     assert response.json()["error"]["code"] == "missing_video"
 
 
+def test_transcribe_status_is_idle_by_default(api: ApiHarness):
+    response = api.client.get("/api/transcribe/status")
+
+    assert response.status_code == 200
+    assert response.json() == {"active": False, "started_at_ms": None}
+
+
+def test_transcribe_status_tracks_running_and_clears_after_success(api: ApiHarness):
+    upload(api)
+    observed: dict[str, object] = {}
+
+    def fake_transcribe(video):
+        observed["mid"] = dict(api.app.state.transcription_job)
+        return [{"start": 0.0, "end": 2.0, "text": "hello"}]
+
+    api.workspace._transcribe_fn = fake_transcribe
+
+    response = api.client.post("/api/transcribe")
+
+    assert response.status_code == 200
+    mid = observed["mid"]
+    assert isinstance(mid, dict)
+    assert mid["active"] is True
+    assert isinstance(mid["started_at_ms"], int)
+    assert api.client.get("/api/transcribe/status").json() == {
+        "active": False,
+        "started_at_ms": None,
+    }
+
+
+def test_transcribe_status_clears_after_failure(api: ApiHarness):
+    upload(api)
+
+    def explode(video):
+        raise RuntimeError("model exploded")
+
+    api.workspace._transcribe_fn = explode
+
+    response = api.client.post("/api/transcribe")
+
+    assert response.status_code == 502
+    assert api.client.get("/api/transcribe/status").json() == {
+        "active": False,
+        "started_at_ms": None,
+    }
+
+
+def test_busy_transcribe_does_not_clear_an_existing_running_status(api: ApiHarness):
+    upload(api)
+    api.app.state.transcription_job = {"active": True, "started_at_ms": 12345}
+    assert api.app.state.run_lock.acquire(blocking=False)
+    try:
+        response = api.client.post("/api/transcribe")
+    finally:
+        api.app.state.run_lock.release()
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "busy"
+    assert api.client.get("/api/transcribe/status").json() == {
+        "active": True,
+        "started_at_ms": 12345,
+    }
+
+
 def _seed_derived_artifacts(api: ApiHarness) -> None:
     api.chat.messages = [{"role": "user", "content": "hello", "created_at": 1}]
     _write_json(api.paths.suggestions, [{"id": "S1", "status": "pending"}])

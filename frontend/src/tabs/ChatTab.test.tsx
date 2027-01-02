@@ -53,7 +53,98 @@ function baseResponder(state: RunState): Responder {
     if (url === "/api/chat" && method === "GET") {
       return jsonResponse({ messages: [] });
     }
+    if (url === "/api/chat/stream" && method === "POST") {
+      return jsonResponse(
+        { error: { code: "busy", message: "Stream unavailable." } },
+        false,
+      );
+    }
     return undefined;
+  };
+}
+
+function workingMessage(): HTMLElement | null {
+  return document.querySelector(".message.is-working");
+}
+
+type StreamStep =
+  | { kind: "chunk"; value: Uint8Array }
+  | { kind: "done" }
+  | { kind: "error"; error: unknown };
+
+function manualStreamResponse() {
+  const encoder = new TextEncoder();
+  const queue: Array<
+    () => Promise<{ done: boolean; value?: Uint8Array }>
+  > = [];
+  let waiting: {
+    resolve: (result: { done: boolean; value?: Uint8Array }) => void;
+    reject: (error: unknown) => void;
+  } | null = null;
+
+  function deliver(step: StreamStep) {
+    if (step.kind === "done") {
+      if (waiting) {
+        const pending = waiting;
+        waiting = null;
+        pending.resolve({ done: true });
+      } else {
+        queue.push(() => Promise.resolve({ done: true }));
+      }
+      return;
+    }
+    if (step.kind === "error") {
+      if (waiting) {
+        const pending = waiting;
+        waiting = null;
+        pending.reject(step.error);
+      } else {
+        queue.push(() => Promise.reject(step.error));
+      }
+      return;
+    }
+    if (waiting) {
+      const pending = waiting;
+      waiting = null;
+      pending.resolve({ done: false, value: step.value });
+    } else {
+      queue.push(() => Promise.resolve({ done: false, value: step.value }));
+    }
+  }
+
+  const reader = {
+    read: () => {
+      const next = queue.shift();
+      if (next) {
+        return next();
+      }
+      return new Promise<{ done: boolean; value?: Uint8Array }>(
+        (resolve, reject) => {
+          waiting = { resolve, reject };
+        },
+      );
+    },
+    releaseLock: vi.fn(),
+    cancel: vi.fn(async () => {}),
+  };
+  return {
+    response: {
+      ok: true,
+      status: 200,
+      body: { getReader: () => reader },
+    } as unknown as Response,
+    push(event: unknown) {
+      deliver({
+        kind: "chunk",
+        value: encoder.encode(`${JSON.stringify(event)}\n`),
+      });
+    },
+    close() {
+      deliver({ kind: "done" });
+    },
+    fail(error: unknown = new Error("connection lost")) {
+      deliver({ kind: "error", error });
+    },
   };
 }
 
@@ -356,6 +447,112 @@ describe("ChatTab", () => {
     expect(forceSeen).toBe(true);
   });
 
+  it("reattaches to transcription progress after a reload and refreshes when it finishes", async () => {
+    let statusCalls = 0;
+    let finished = false;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(finished ? storedState : videoOnlyState);
+      }
+      if (url === "/api/transcribe/status" && method === "GET") {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return jsonResponse({
+            active: true,
+            started_at_ms: Date.now() - 65_000,
+          });
+        }
+        finished = true;
+        return jsonResponse({ active: false, started_at_ms: null });
+      }
+      return undefined;
+    });
+
+    render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
+
+    expect(
+      await screen.findByText("A transcription is already running."),
+    ).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.getByText("1:05 elapsed")).toBeTruthy();
+    });
+    expect(
+      screen.getByRole("button", { name: "Transcribing…" }),
+    ).toHaveProperty("disabled", true);
+    expect(
+      screen.getByRole("button", { name: "Use Video and Transcript Stored" }),
+    ).toHaveProperty("disabled", true);
+
+    await waitFor(
+      () => {
+        expect(
+          screen.getByRole("button", {
+            name: "Use Video and Transcript Stored",
+          }),
+        ).toHaveProperty("disabled", false);
+      },
+      { timeout: 2_500 },
+    );
+    expect(
+      screen.queryByText("A transcription is already running."),
+    ).toBeNull();
+    expect(
+      await screen.findByText("Transcript ready (12 segments)."),
+    ).toBeTruthy();
+  });
+
+  it("attaches to a running transcription instead of showing a busy error", async () => {
+    let postTried = false;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(videoOnlyState);
+      }
+      if (url === "/api/transcribe/status" && method === "GET") {
+        return jsonResponse(
+          postTried
+            ? { active: true, started_at_ms: Date.now() - 12_000 }
+            : { active: false, started_at_ms: null },
+        );
+      }
+      if (url === "/api/transcribe" && method === "POST") {
+        postTried = true;
+        return jsonResponse(
+          {
+            error: {
+              code: "busy",
+              message: "Another run operation is in progress.",
+            },
+          },
+          false,
+        );
+      }
+      return undefined;
+    });
+
+    render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Transcribe video" }),
+    );
+
+    expect(
+      await screen.findByText("A transcription is already running."),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Transcribing…" }),
+    ).toHaveProperty("disabled", true);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("renders markdown replies with links and lists", async () => {
     const history: ChatHistoryResponse = {
       messages: [
@@ -463,9 +660,17 @@ describe("ChatTab", () => {
     fireEvent.change(input, { target: { value: "Find cuts" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(screen.getByText(/Thinking…/)).toBeTruthy();
+    const pending = workingMessage();
+    expect(pending?.getAttribute("data-agent")).toBe("team");
+    expect(pending?.querySelector(".agent-avatar.is-working")).toBeTruthy();
+    expect(pending?.querySelector(".agent-avatar-sheen")).toBeTruthy();
+    expect(pending?.querySelectorAll(".agent-wave > span")).toHaveLength(3);
+    expect(pending?.querySelector(".thinking-elapsed")?.textContent).toBe("0s");
+    expect(pending?.textContent).not.toContain("Thinking…");
     expect(screen.getByText("Find cuts")).toBeTruthy();
-    expect(sentMessage).toBe("Find cuts");
+    await waitFor(() => {
+      expect(sentMessage).toBe("Find cuts");
+    });
 
     resolveChat!(
       jsonResponse({
@@ -477,9 +682,50 @@ describe("ChatTab", () => {
 
     const bold = await screen.findByText("cuts");
     expect(bold.tagName).toBe("STRONG");
-    expect(screen.getByText("Find Agent")).toBeTruthy();
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    const author = screen.getByText("Find Agent");
+    const reply = author.closest("li");
+    expect(author.closest(".message-header")).toBeTruthy();
+    expect(reply?.getAttribute("data-agent")).toBe("find");
+    expect(reply?.querySelector(".agent-avatar")).toBeTruthy();
+    expect(reply?.querySelector(".agent-avatar.is-working")).toBeNull();
+    expect(reply?.querySelector(".agent-wave")).toBeNull();
+    expect(workingMessage()).toBeNull();
     expect(input.value).toBe("");
+  });
+
+  it("colors persisted assistant messages by their agent member", async () => {
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({
+          messages: [
+            { role: "user", content: "Review panels", created_at: 1 },
+            {
+              role: "assistant",
+              content: "Panels confirmed.",
+              created_at: 1,
+              member: "Panels Agent",
+            },
+          ],
+        });
+      }
+      return undefined;
+    });
+
+    render(
+      <ToastProvider>
+        <ChatTab />
+      </ToastProvider>,
+    );
+
+    const author = await screen.findByText("Panels Agent");
+    expect(author.closest("li")?.getAttribute("data-agent")).toBe("panels");
+    expect(
+      author.closest("li")?.querySelector(".agent-avatar")?.getAttribute("data-agent"),
+    ).toBe("panels");
   });
 
   it("keeps the draft and shows a banner when the turn fails", async () => {
@@ -516,7 +762,7 @@ describe("ChatTab", () => {
       "The chat provider failed. Check Settings and try again.",
     );
     expect(input.value).toBe("Find cuts");
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    expect(workingMessage()).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
@@ -665,5 +911,281 @@ describe("ChatTab", () => {
     expect(
       screen.queryByRole("button", { name: "Open Previews" }),
     ).toBeNull();
+  });
+
+  it("streams the active agent into the pending header and shows the reply duration", async () => {
+    const stream = manualStreamResponse();
+    let syncPosts = 0;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({ messages: [] });
+      }
+      if (url === "/api/chat/stream" && method === "POST") {
+        return stream.response;
+      }
+      if (url === "/api/chat" && method === "POST") {
+        syncPosts += 1;
+        return jsonResponse({
+          reply: "sync reply",
+          member: "Find Agent",
+          state: {},
+          duration_ms: 1,
+        });
+      }
+      return undefined;
+    });
+
+    render(<ChatTab />);
+    const input = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Find cuts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(workingMessage()?.getAttribute("data-agent")).toBe("team");
+
+    stream.push({ type: "agent_start", member: "Kairo Team" });
+    stream.push({ type: "agent_end", member: "Kairo Team" });
+    stream.push({ type: "agent_start", member: "Find Agent" });
+
+    await waitFor(() => {
+      const working = workingMessage();
+      expect(working?.getAttribute("data-agent")).toBe("find");
+      expect(working?.querySelector(".message-author")?.textContent).toBe(
+        "Find Agent",
+      );
+      expect(
+        working
+          ?.querySelector(".agent-avatar.is-working")
+          ?.getAttribute("data-agent"),
+      ).toBe("find");
+      expect(working?.querySelector(".agent-avatar-sheen")).toBeTruthy();
+      expect(
+        working?.querySelector(".agent-wave")?.getAttribute("data-agent"),
+      ).toBe("find");
+    });
+
+    stream.push({ type: "agent_start", member: "Panels Agent" });
+    await waitFor(() => {
+      expect(workingMessage()?.getAttribute("data-agent")).toBe("panels");
+    });
+
+    stream.push({
+      type: "done",
+      reply: "Two **cuts** found.",
+      member: "Find Agent",
+      state: {},
+      duration_ms: 12400,
+    });
+    stream.close();
+
+    const bold = await screen.findByText("cuts");
+    expect(bold.tagName).toBe("STRONG");
+    expect(workingMessage()).toBeNull();
+    const replyItem = screen.getByText("Find Agent").closest("li");
+    expect(replyItem?.getAttribute("data-agent")).toBe("find");
+    expect(
+      replyItem?.querySelector(".message-worked")?.textContent,
+    ).toBe("Worked for 12.4s");
+    expect(syncPosts).toBe(0);
+  });
+
+  it("falls back to the sync chat endpoint when the stream fails before the first event", async () => {
+    let streamPosts = 0;
+    let syncPosts = 0;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({ messages: [] });
+      }
+      if (url === "/api/chat/stream" && method === "POST") {
+        streamPosts += 1;
+        return jsonResponse(
+          { error: { code: "busy", message: "Stream unavailable." } },
+          false,
+        );
+      }
+      if (url === "/api/chat" && method === "POST") {
+        syncPosts += 1;
+        return jsonResponse({
+          reply: "Sync reply.",
+          member: "Panels Agent",
+          state: {},
+          duration_ms: 65000,
+        });
+      }
+      return undefined;
+    });
+
+    render(<ChatTab />);
+    const input = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Confirm panels" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(await screen.findByText("Sync reply.")).toBeTruthy();
+    expect(streamPosts).toBe(1);
+    expect(syncPosts).toBe(1);
+    expect(screen.getByText("Worked for 1m 05s")).toBeTruthy();
+    expect(
+      screen.getByText("Panels Agent").closest("li")?.getAttribute("data-agent"),
+    ).toBe("panels");
+  });
+
+  it("shows an error and reloads history without retrying when the stream fails after events", async () => {
+    const stream = manualStreamResponse();
+    let syncPosts = 0;
+    let stateCalls = 0;
+    let historyCalls = 0;
+    let persisted = false;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        stateCalls += 1;
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        historyCalls += 1;
+        return jsonResponse({
+          messages: persisted
+            ? [
+                {
+                  role: "assistant",
+                  content: "Persisted answer.",
+                  created_at: 2,
+                  member: "Find Agent",
+                  duration_ms: 12400,
+                },
+              ]
+            : [],
+        });
+      }
+      if (url === "/api/chat/stream" && method === "POST") {
+        return stream.response;
+      }
+      if (url === "/api/chat" && method === "POST") {
+        syncPosts += 1;
+        return jsonResponse({
+          reply: "should not retry",
+          member: "Find Agent",
+          state: {},
+          duration_ms: 1,
+        });
+      }
+      return undefined;
+    });
+
+    render(<ChatTab />);
+    const input = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Find cuts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    stream.push({ type: "agent_start", member: "Find Agent" });
+    await waitFor(() => {
+      expect(workingMessage()?.getAttribute("data-agent")).toBe("find");
+    });
+
+    persisted = true;
+    stream.push({
+      type: "error",
+      code: "provider_error",
+      message: "The chat provider failed. Check Settings and try again.",
+    });
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The chat provider failed. Check Settings and try again.",
+    );
+    expect(await screen.findByText("Persisted answer.")).toBeTruthy();
+    expect(screen.getByText("Worked for 12.4s")).toBeTruthy();
+    expect(syncPosts).toBe(0);
+    expect(stateCalls).toBe(2);
+    expect(historyCalls).toBe(2);
+    expect(input.value).toBe("Find cuts");
+    expect(workingMessage()).toBeNull();
+  });
+
+  it("does not retry when the stream connection drops after events start", async () => {
+    const stream = manualStreamResponse();
+    let syncPosts = 0;
+    let historyCalls = 0;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        historyCalls += 1;
+        return jsonResponse({ messages: [] });
+      }
+      if (url === "/api/chat/stream" && method === "POST") {
+        return stream.response;
+      }
+      if (url === "/api/chat" && method === "POST") {
+        syncPosts += 1;
+        return jsonResponse({
+          reply: "should not retry",
+          member: "Find Agent",
+          state: {},
+          duration_ms: 1,
+        });
+      }
+      return undefined;
+    });
+
+    render(<ChatTab />);
+    const input = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Find cuts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    stream.push({ type: "agent_start", member: "Find Agent" });
+    await waitFor(() => {
+      expect(workingMessage()?.getAttribute("data-agent")).toBe("find");
+    });
+    stream.fail();
+
+    expect((await screen.findByRole("alert")).textContent).toContain(
+      "The chat stream was interrupted. Try again.",
+    );
+    await waitFor(() => {
+      expect(historyCalls).toBe(2);
+    });
+    expect(syncPosts).toBe(0);
+    expect(workingMessage()).toBeNull();
+  });
+
+  it("shows the persisted worked-for footer and omits it when duration is absent", async () => {
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/state" && method === "GET") {
+        return jsonResponse(readyState);
+      }
+      if (url === "/api/chat" && method === "GET") {
+        return jsonResponse({
+          messages: [
+            { role: "assistant", content: "Opening message", created_at: 1 },
+            { role: "user", content: "Find cuts", created_at: 2 },
+            {
+              role: "assistant",
+              content: "Done.",
+              created_at: 3,
+              member: "Find Agent",
+              duration_ms: 65000,
+            },
+          ],
+        });
+      }
+      return undefined;
+    });
+
+    render(<ChatTab />);
+
+    expect(await screen.findByText("Done.")).toBeTruthy();
+    const footers = document.querySelectorAll(".message-worked");
+    expect(footers).toHaveLength(1);
+    expect(footers[0].textContent).toBe("Worked for 1m 05s");
   });
 });

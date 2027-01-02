@@ -73,7 +73,21 @@ def _frame(timestamp: float) -> Image.Image:
 
 def _patch_frames(monkeypatch, face_after: float | None = None) -> None:
     """Fake the video: solid frames; optionally a face only after `face_after` seconds."""
-    monkeypatch.setattr(frames_mod, "extract_frame", lambda video, timestamp: _frame(timestamp))
+
+    class _FakeReader:
+        def __init__(self, video):
+            self.video = video
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return None
+
+        def frames_at(self, timestamps):
+            return {float(ts): _frame(float(ts)) for ts in timestamps}
+
+    monkeypatch.setattr(preview_mod, "FrameReader", _FakeReader)
 
     def fake_detect(image):
         if face_after is None:
@@ -215,6 +229,21 @@ def test_build_preview_is_idempotent(workspace, monkeypatch):
 
     assert len(first) == len(second) == 1
     assert len(second[0]["panels"]) == 6
+
+
+def test_build_preview_reports_panel_progress(workspace, monkeypatch):
+    _patch_frames(monkeypatch)
+    updates: list[tuple[int, int]] = []
+
+    build_preview(
+        workspace["video"],
+        workspace["transcript"],
+        workspace["panels"],
+        preview_size=120,
+        on_progress=lambda completed, total: updates.append((completed, total)),
+    )
+
+    assert updates == [(0, 6), (1, 6), (2, 6), (3, 6), (4, 6), (5, 6), (6, 6)]
 
 
 def test_build_preview_rejects_invalid_inputs(workspace, monkeypatch):

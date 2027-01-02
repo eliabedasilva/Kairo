@@ -1,11 +1,21 @@
 """Chat routes and the default team turn runner."""
 
+import json
 import logging
+import time
+from collections.abc import Iterator
+from itertools import chain
 from pathlib import Path
 
 from fastapi import APIRouter, Request
+from fastapi.responses import StreamingResponse
+from starlette.background import BackgroundTask
 
-from kairo.agents.agent_team import build_kairo_team, run_team_turn
+from kairo.agents.agent_team import (
+    build_kairo_team,
+    run_team_turn,
+    run_team_turn_stream,
+)
 from kairo.agents.chat_store import ChatStore
 from kairo.agents.formatters import format_transcript_table
 from kairo.api.deps import mutation_lock
@@ -25,6 +35,7 @@ __all__ = [
     "build_initial_transcript_message",
     "router",
     "run_chat_turn",
+    "run_chat_turn_stream",
 ]
 
 logger = logging.getLogger(__name__)
@@ -74,8 +85,7 @@ def build_initial_transcript_message(
     )
 
 
-def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
-    """Build the team for one turn with the persisted session and run it."""
+def _build_chat_team(paths: RunPaths, chat_store: ChatStore):
     team_kwargs: dict[str, object] = {
         "db": chat_store.db,
         "session_id": chat_store.session_id,
@@ -83,8 +93,46 @@ def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
     initial_message = chat_store.initial_message()
     if initial_message:
         team_kwargs["initial_message"] = initial_message
-    team = build_kairo_team(paths.transcript, **team_kwargs)
-    return run_team_turn(message, paths.transcript, team=team)
+    return build_kairo_team(paths.transcript, **team_kwargs)
+
+
+def _record_turn_duration(
+    chat_store: ChatStore, result: dict, duration_ms: object
+) -> None:
+    if not isinstance(duration_ms, int) or isinstance(duration_ms, bool):
+        return
+    run_id = result.get("run_id")
+    record = getattr(chat_store, "record_turn_duration", None)
+    if run_id and callable(record):
+        record(str(run_id), duration_ms)
+
+
+def run_chat_turn(message: str, paths: RunPaths, chat_store: ChatStore) -> dict:
+    """Build the team for one turn with the persisted session and run it."""
+    started = time.perf_counter()
+    team = _build_chat_team(paths, chat_store)
+    result = run_team_turn(message, paths.transcript, team=team)
+    if "duration_ms" in result:
+        duration_ms = max(0, round((time.perf_counter() - started) * 1000))
+        result = {**result, "duration_ms": duration_ms}
+        _record_turn_duration(chat_store, result, duration_ms)
+    return result
+
+
+def run_chat_turn_stream(
+    message: str, paths: RunPaths, chat_store: ChatStore
+) -> Iterator[dict]:
+    """Build the team and stream normalized activity events for one turn."""
+    started = time.perf_counter()
+    team = _build_chat_team(paths, chat_store)
+    for event in run_team_turn_stream(
+        message, paths.transcript, team=team, started_at=started
+    ):
+        if event.get("type") == "done":
+            run_id = event.pop("_run_id", None)
+            duration_ms = event.get("duration_ms")
+            _record_turn_duration(chat_store, {"run_id": run_id}, duration_ms)
+        yield event
 
 
 @router.post("/chat/start", response_model=ChatStartResponse)
@@ -123,7 +171,9 @@ def start_chat(
     return ChatStartResponse(state=workspace.state())
 
 
-@router.get("/chat", response_model=ChatHistoryResponse)
+@router.get(
+    "/chat", response_model=ChatHistoryResponse, response_model_exclude_none=True
+)
 def get_chat(request: Request) -> ChatHistoryResponse:
     """Return the persisted conversation."""
     return ChatHistoryResponse(messages=request.app.state.chat_store.history())
@@ -164,4 +214,99 @@ def post_chat(request: Request, payload: ChatRequest) -> ChatResponse:
         reply=str(result.get("reply", "")),
         member=result.get("member"),
         state=result.get("state", {}),
+        duration_ms=result.get("duration_ms"),
+    )
+
+
+@router.post("/chat/stream")
+def post_chat_stream(request: Request, payload: ChatRequest) -> StreamingResponse:
+    """Stream agent activity events for one chat turn as NDJSON."""
+    workspace = request.app.state.workspace
+    message = payload.message.strip()
+    if not message:
+        raise ApiError(400, "invalid_request", "The message must not be empty.")
+
+    lock = request.app.state.run_lock
+    if not lock.acquire(blocking=False):
+        raise ApiError(409, "busy", "Another run operation is in progress.")
+    released = False
+
+    def release() -> None:
+        nonlocal released
+        if not released:
+            released = True
+            lock.release()
+
+    try:
+        if not workspace.paths.transcript.is_file():
+            raise ApiError(
+                409,
+                "missing_transcript",
+                "Transcribe the active video before chatting.",
+            )
+        runner = getattr(request.app.state, "run_turn_stream", run_chat_turn_stream)
+        try:
+            events = iter(runner(message, workspace.paths, request.app.state.chat_store))
+            first_event = next(events)
+        except StopIteration as exc:
+            raise ApiError(
+                502, "provider_error", "The chat provider returned no response."
+            ) from exc
+        except (ApiError, RunError):
+            raise
+        except Exception as exc:
+            logger.error("chat stream failed before start (%s)", type(exc).__name__)
+            raise ApiError(
+                502,
+                "provider_error",
+                "The chat provider failed. Check Settings and try again.",
+            ) from exc
+    except BaseException:
+        release()
+        raise
+
+    def encode() -> Iterator[str]:
+        try:
+            for event in chain([first_event], events):
+                yield json.dumps(event, ensure_ascii=False) + "\n"
+        except ApiError as exc:
+            yield (
+                json.dumps(
+                    {"type": "error", "code": exc.code, "message": exc.message},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+        except RunError as exc:
+            yield (
+                json.dumps(
+                    {"type": "error", "code": "internal_error", "message": str(exc)},
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+        except Exception as exc:  # noqa: BLE001 - stream must report provider errors as events
+            logger.error("chat stream failed after start (%s)", type(exc).__name__)
+            yield (
+                json.dumps(
+                    {
+                        "type": "error",
+                        "code": "provider_error",
+                        "message": "The chat provider failed. Check Settings and try again.",
+                    },
+                    ensure_ascii=False,
+                )
+                + "\n"
+            )
+        finally:
+            close_events = getattr(events, "close", None)
+            if callable(close_events):
+                close_events()
+            release()
+
+    return StreamingResponse(
+        encode(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        background=BackgroundTask(release),
     )

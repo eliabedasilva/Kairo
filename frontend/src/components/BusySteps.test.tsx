@@ -6,6 +6,7 @@ import BusySteps, { formatElapsed } from "./BusySteps";
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 describe("BusySteps", () => {
@@ -50,5 +51,34 @@ describe("BusySteps", () => {
     expect(formatElapsed(59.9)).toBe("59s");
     expect(formatElapsed(60)).toBe("1:00");
     expect(formatElapsed(3_725)).toBe("1:02:05");
+  });
+
+  it("derives elapsed time from the wall clock when timer ticks are delayed", () => {
+    vi.useFakeTimers();
+    const start = 1_700_000_000_000;
+    vi.setSystemTime(start);
+    render(<BusySteps steps={["Transcribing"]} active={0} />);
+
+    expect(screen.getByText("0s elapsed")).toBeTruthy();
+
+    const now = vi.spyOn(Date, "now").mockReturnValue(start + 296_000);
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+
+    expect(screen.getByText("4:56 elapsed")).toBeTruthy();
+    now.mockRestore();
+  });
+
+  it("accepts a server-provided start time for reattached operations", () => {
+    vi.useFakeTimers();
+    const start = 1_700_000_000_000;
+    vi.setSystemTime(start + 65_000);
+
+    render(
+      <BusySteps steps={["Generating previews"]} active={0} startedAt={start} />,
+    );
+
+    expect(screen.getByText("1:05 elapsed")).toBeTruthy();
   });
 });

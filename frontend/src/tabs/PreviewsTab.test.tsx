@@ -65,6 +65,14 @@ function baseResponder(state: RenderState): Responder {
     if (url === "/api/render" && method === "GET") {
       return jsonResponse(state);
     }
+    if (url === "/api/render/previews/status" && method === "GET") {
+      return jsonResponse({
+        active: false,
+        completed_panels: 0,
+        total_panels: 0,
+        started_at_ms: null,
+      });
+    }
     return undefined;
   };
 }
@@ -189,6 +197,136 @@ describe("PreviewsTab", () => {
     expect(
       fetchMock.mock.calls.filter(([url]) => String(url) === "/api/render/previews"),
     ).toHaveLength(1);
+  });
+
+  it("reattaches to preview progress when previews are already generating", async () => {
+    const started = Date.now() - 65_000;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(noPreviewState);
+      }
+      if (url === "/api/render/previews/status" && method === "GET") {
+        return jsonResponse({
+          active: true,
+          completed_panels: 12,
+          total_panels: 30,
+          started_at_ms: started,
+        });
+      }
+      return undefined;
+    });
+
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
+
+    expect(
+      await screen.findByText("Previews are already being generated."),
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText("Generating previews (12 of 30 panels)").length,
+    ).toBeGreaterThan(0);
+    expect(await screen.findByText("1:05 elapsed")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Generating previews…" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  it("shows running progress instead of a busy error when previews are already generating", async () => {
+    let posted = false;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(noPreviewState);
+      }
+      if (url === "/api/render/previews/status" && method === "GET") {
+        return jsonResponse(
+          posted
+            ? {
+                active: true,
+                completed_panels: 3,
+                total_panels: 30,
+                started_at_ms: Date.now() - 12_000,
+              }
+            : {
+                active: false,
+                completed_panels: 0,
+                total_panels: 0,
+                started_at_ms: null,
+              },
+        );
+      }
+      if (url === "/api/render/previews" && method === "POST") {
+        posted = true;
+        return jsonResponse(
+          {
+            error: {
+              code: "busy",
+              message: "Another run operation is in progress.",
+            },
+          },
+          false,
+        );
+      }
+      return undefined;
+    });
+
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Generate previews" }),
+    );
+
+    expect(
+      await screen.findByText("Previews are already being generated."),
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText("Generating previews (3 of 30 panels)").length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("polls preview progress and refreshes the grid when generation finishes", async () => {
+    let statusCalls = 0;
+    stubFetch((url, init) => {
+      const method = init?.method ?? "GET";
+      if (url === "/api/render" && method === "GET") {
+        return jsonResponse(statusCalls >= 2 ? readyRenderState : noPreviewState);
+      }
+      if (url === "/api/render/previews/status" && method === "GET") {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return jsonResponse({
+            active: true,
+            completed_panels: 29,
+            total_panels: 30,
+            started_at_ms: Date.now() - 5_000,
+          });
+        }
+        return jsonResponse({
+          active: false,
+          completed_panels: 0,
+          total_panels: 0,
+          started_at_ms: null,
+        });
+      }
+      return undefined;
+    });
+
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByText("Generating previews (29 of 30 panels)").length,
+      ).toBeGreaterThan(0);
+    });
+    await waitFor(
+      () => {
+        expect(screen.getByText("line 1")).toBeTruthy();
+      },
+      { timeout: 2_500 },
+    );
+    expect(
+      screen.queryByText("Previews are already being generated."),
+    ).toBeNull();
   });
 
   it("shows the elapsed step while previews are generated", async () => {
@@ -320,6 +458,23 @@ describe("PreviewsTab", () => {
       const image = screen.getByAltText("C1 panel 1, frame 1");
       expect(within(image.closest("article")!).getByText("1/3")).toBeTruthy();
     });
+  });
+
+  it("shows action rail stats and centered chevron icons without the frame strip", async () => {
+    stubFetch(baseResponder(readyRenderState));
+
+    render(<ToastProvider><PreviewsTab /></ToastProvider>);
+    const rail = await screen.findByLabelText("Preview actions");
+    expect(within(rail).getByText("Output")).toBeTruthy();
+    expect(within(rail).getByText("1 of 1 cuts selected")).toBeTruthy();
+
+    const next = screen.getByRole("button", {
+      name: "Next frame for panel 1",
+    });
+    const icon = next.querySelector("svg");
+    expect(icon).toBeTruthy();
+    expect(icon?.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.queryByLabelText(/Candidate frames for panel/)).toBeNull();
   });
 
   it("wraps to the last candidate when going previous from the first", async () => {

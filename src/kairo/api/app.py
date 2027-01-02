@@ -4,7 +4,7 @@ import json
 import threading
 import time
 import webbrowser
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from threading import Thread
 from urllib.error import URLError
@@ -24,7 +24,7 @@ from kairo.api.routes import (
     run_router,
     settings_router,
 )
-from kairo.api.routes.chat import run_chat_turn
+from kairo.api.routes.chat import run_chat_turn, run_chat_turn_stream
 from kairo.config.checks import run_connection_checks
 from kairo.config.settings import DEFAULT_SETTINGS_PATH
 from kairo.run.paths import RunPaths
@@ -36,6 +36,7 @@ HOST = "127.0.0.1"
 PORT = 8000
 
 TurnRunner = Callable[[str, RunPaths, ChatStore], dict]
+StreamTurnRunner = Callable[[str, RunPaths, ChatStore], Iterable[dict]]
 ConnectionRunner = Callable[[object], dict]
 
 
@@ -45,6 +46,7 @@ def create_app(
     workspace: RunWorkspace | None = None,
     chat_store: ChatStore | None = None,
     run_turn: TurnRunner | None = None,
+    run_turn_stream: StreamTurnRunner | None = None,
     settings_path: str | Path | None = None,
     connection_check: ConnectionRunner | None = None,
 ) -> FastAPI:
@@ -58,7 +60,17 @@ def create_app(
     application.state.workspace = active_workspace
     application.state.chat_store = active_chat
     application.state.run_turn = run_turn or run_chat_turn
+    application.state.run_turn_stream = run_turn_stream or run_chat_turn_stream
     application.state.run_lock = threading.Lock()
+    application.state.preview_job = {
+        "active": False,
+        "completed_panels": 0,
+        "total_panels": 0,
+        "started_at_ms": None,
+    }
+    application.state.preview_job_lock = threading.Lock()
+    application.state.transcription_job = {"active": False, "started_at_ms": None}
+    application.state.transcription_job_lock = threading.Lock()
     application.state.settings_path = (
         Path(settings_path) if settings_path is not None else DEFAULT_SETTINGS_PATH
     )

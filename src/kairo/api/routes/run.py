@@ -3,6 +3,8 @@
 import logging
 import shutil
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -10,13 +12,46 @@ from fastapi import APIRouter, File, Form, Request, UploadFile
 
 from kairo.api.deps import mutation_lock
 from kairo.api.errors import ApiError
-from kairo.api.schemas import ClearResponse, TranscribeResponse, VideoResponse
+from kairo.api.schemas import (
+    ClearResponse,
+    TranscribeResponse,
+    TranscriptionStatus,
+    VideoResponse,
+)
 
 __all__ = ["router"]
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api", tags=["run"])
+
+_TRANSCRIPTION_JOB_DEFAULT = {"active": False, "started_at_ms": None}
+
+
+def _transcription_job_state(
+    request: Request,
+) -> tuple[dict, threading.Lock]:
+    state = getattr(request.app.state, "transcription_job", None)
+    if state is None:
+        state = dict(_TRANSCRIPTION_JOB_DEFAULT)
+        request.app.state.transcription_job = state
+    lock = getattr(request.app.state, "transcription_job_lock", None)
+    if lock is None:
+        lock = threading.Lock()
+        request.app.state.transcription_job_lock = lock
+    return state, lock
+
+
+def _snapshot_transcription_job(request: Request) -> dict:
+    state, lock = _transcription_job_state(request)
+    with lock:
+        return dict(state)
+
+
+def _update_transcription_job(request: Request, **updates: object) -> None:
+    state, lock = _transcription_job_state(request)
+    with lock:
+        state.update(updates)
 
 
 @router.get("/state")
@@ -62,27 +97,44 @@ def upload_video(
     )
 
 
+@router.get("/transcribe/status", response_model=TranscriptionStatus)
+def get_transcribe_status(request: Request) -> dict:
+    """Return whether a transcription is running and when it started."""
+    return _snapshot_transcription_job(request)
+
+
 @router.post("/transcribe", response_model=TranscribeResponse)
 def transcribe_video(
     request: Request, force: bool = False
 ) -> TranscribeResponse:
     """Transcribe the active video, or replace a stale transcript when forced."""
     workspace = request.app.state.workspace
-    with mutation_lock(request):
-        transcript = workspace.transcribe(force=force)
-        if force:
-            try:
-                request.app.state.chat_store.clear()
-            except Exception as exc:
-                logger.error(
-                    "chat clear after re-transcription failed (%s)",
-                    type(exc).__name__,
-                )
-                raise ApiError(
-                    500,
-                    "internal_error",
-                    "The transcript was replaced, but the previous chat could not be cleared.",
-                ) from exc
+    tracked = False
+    try:
+        with mutation_lock(request):
+            _update_transcription_job(
+                request,
+                active=True,
+                started_at_ms=int(time.time() * 1000),
+            )
+            tracked = True
+            transcript = workspace.transcribe(force=force)
+            if force:
+                try:
+                    request.app.state.chat_store.clear()
+                except Exception as exc:
+                    logger.error(
+                        "chat clear after re-transcription failed (%s)",
+                        type(exc).__name__,
+                    )
+                    raise ApiError(
+                        500,
+                        "internal_error",
+                        "The transcript was replaced, but the previous chat could not be cleared.",
+                    ) from exc
+    finally:
+        if tracked:
+            _update_transcription_job(request, **_TRANSCRIPTION_JOB_DEFAULT)
     return TranscribeResponse(
         transcript=workspace.paths.relative(transcript),
         state=workspace.state(),

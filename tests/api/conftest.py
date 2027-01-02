@@ -77,6 +77,7 @@ def api(tmp_path: Path) -> ApiHarness:
             "reply": f"reply: {message}",
             "member": "Find Agent",
             "state": {"message": message},
+            "duration_ms": 12400,
         }
 
     application = create_app(

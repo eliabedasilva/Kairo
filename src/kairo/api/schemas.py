@@ -18,6 +18,7 @@ __all__ = [
     "ErrorInfo",
     "ErrorResponse",
     "KeyState",
+    "PreviewGenerationStatus",
     "RenderAvailability",
     "RenderCandidate",
     "RenderCut",
@@ -28,6 +29,7 @@ __all__ = [
     "SettingsResponse",
     "SettingsUpdate",
     "TranscribeResponse",
+    "TranscriptionStatus",
     "VideoResponse",
 ]
 
@@ -40,6 +42,8 @@ class ChatMessage(BaseModel):
     role: Literal["user", "assistant"]
     content: str
     created_at: int | None = None
+    member: str | None = None
+    duration_ms: int | None = None
 
 
 class ChatHistoryResponse(BaseModel):
@@ -50,6 +54,7 @@ class ChatResponse(BaseModel):
     reply: str
     member: str | None = None
     state: dict
+    duration_ms: int | None = None
 
 
 class ChatStartRequest(BaseModel):
@@ -118,6 +123,18 @@ class RenderStateResponse(BaseModel):
     video: RenderAvailability
     transcript: RenderAvailability
     cuts: list[RenderCut]
+
+
+class PreviewGenerationStatus(BaseModel):
+    active: bool = False
+    completed_panels: int = 0
+    total_panels: int = 0
+    started_at_ms: int | None = None
+
+
+class TranscriptionStatus(BaseModel):
+    active: bool = False
+    started_at_ms: int | None = None
 
 
 class SelectionRequest(BaseModel):

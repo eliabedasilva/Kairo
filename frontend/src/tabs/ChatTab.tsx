@@ -8,13 +8,21 @@ import {
   errorText,
   getChat,
   getState,
+  getTranscribeStatus,
   sendChat,
   startChat,
+  streamChat,
   transcribeVideo,
   uploadVideo,
   type ChatMessage,
   type RunState,
+  type TranscriptionStatus,
 } from "../api";
+import AgentAvatar, {
+  AgentWave,
+  agentDisplayName,
+  agentKeyForName,
+} from "../components/AgentAvatar";
 import BusySteps, {
   formatElapsed,
   useElapsedSeconds,
@@ -23,7 +31,7 @@ import ConfirmDialog from "../components/ConfirmDialog";
 import StatusMessage from "../components/StatusMessage";
 import { useToast } from "../components/ToastProvider";
 import type { StatusAction } from "../components/StatusMessage";
-import { ArrowUpIcon, SparkleIcon, UploadIcon } from "../icons";
+import { ArrowUpIcon, UploadIcon } from "../icons";
 
 const SUPPORTED_EXTENSIONS = [".mp4", ".mov", ".mkv", ".avi", ".webm"];
 
@@ -44,6 +52,7 @@ interface ChatFailure {
 }
 
 interface ChatTabProps {
+  active?: boolean;
   refreshVersion?: number;
   onStartedChange?: (started: boolean) => void;
   onOpenSettings?: () => void;
@@ -60,6 +69,18 @@ function describeFailure(error: unknown): ChatFailure {
 function isSupportedFile(file: File): boolean {
   const name = file.name.toLowerCase();
   return SUPPORTED_EXTENSIONS.some((extension) => name.endsWith(extension));
+}
+
+/** Format a turn duration as `Worked for 12.4s` / `Worked for 1m 05s`. */
+export function formatWorkedDuration(durationMs: number): string {
+  const tenths = Math.max(1, Math.round(Math.max(0, durationMs) / 100));
+  if (tenths < 600) {
+    return `${(tenths / 10).toFixed(1)}s`;
+  }
+  const totalSeconds = Math.floor(Math.max(0, durationMs) / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${minutes}m ${String(seconds).padStart(2, "0")}s`;
 }
 
 function MarkdownLink({
@@ -83,6 +104,7 @@ function MarkdownTable({
 }
 
 export default function ChatTab({
+  active = true,
   refreshVersion = 0,
   onStartedChange,
   onOpenSettings,
@@ -95,11 +117,14 @@ export default function ChatTab({
   const [actionError, setActionError] = useState<ChatFailure | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
   const [busyMode, setBusyMode] = useState<BusyMode>(null);
+  const [transcribeStatus, setTranscribeStatus] =
+    useState<TranscriptionStatus | null>(null);
   const [confirm, setConfirm] = useState<ConfirmKind>(null);
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [sending, setSending] = useState(false);
   const [pendingMessage, setPendingMessage] = useState<string | null>(null);
+  const [activeAgent, setActiveAgent] = useState<string | null>(null);
   const [sendError, setSendError] = useState<ChatFailure | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -119,27 +144,41 @@ export default function ChatTab({
       message.role === "assistant" ? index : last,
     -1,
   );
+  const workingAgent = activeAgent ?? "Kairo Team";
+  const transcribingReattached = Boolean(transcribeStatus?.active);
+  const effectiveBusy: Busy =
+    busy ?? (transcribingReattached ? "transcribe" : null);
+  const effectiveBusyMode: BusyMode =
+    busyMode ?? (transcribingReattached ? "transcribe" : null);
   const busyLabel =
-    busy === "upload"
+    effectiveBusy === "upload"
       ? "Saving…"
-      : busy === "transcribe"
+      : effectiveBusy === "transcribe"
         ? "Transcribing…"
-        : busy === "start"
+        : effectiveBusy === "start"
           ? "Starting…"
           : "Working…";
 
   function progress(): { steps: string[]; active: number } | null {
-    if (busy === null) {
+    if (effectiveBusy === null) {
       return null;
     }
-    if (busyMode === "save") {
+    if (effectiveBusyMode === "save") {
       return {
         steps: SAVE_STEPS,
-        active: busy === "upload" ? 0 : busy === "transcribe" ? 1 : 2,
+        active:
+          effectiveBusy === "upload"
+            ? 0
+            : effectiveBusy === "transcribe"
+              ? 1
+              : 2,
       };
     }
-    if (busyMode === "transcribe") {
-      return { steps: TRANSCRIBE_STEPS, active: busy === "start" ? 1 : 0 };
+    if (effectiveBusyMode === "transcribe") {
+      return {
+        steps: TRANSCRIBE_STEPS,
+        active: effectiveBusy === "start" ? 1 : 0,
+      };
     }
     return { steps: START_STEPS, active: 0 };
   }
@@ -153,8 +192,12 @@ export default function ChatTab({
     setLoading(true);
     setLoadError(null);
     try {
-      const run = await getState();
+      const [run, status] = await Promise.all([
+        getState(),
+        getTranscribeStatus().catch(() => null),
+      ]);
       applyState(run);
+      setTranscribeStatus(status?.active ? status : null);
       if (run.chat.started) {
         const history = await getChat();
         setMessages(history.messages);
@@ -174,14 +217,107 @@ export default function ChatTab({
   }, [refreshVersion]);
 
   useEffect(() => {
+    if (!transcribingReattached) {
+      return;
+    }
+    let cancelled = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const job = await getTranscribeStatus();
+        if (cancelled) {
+          return;
+        }
+        if (!job.active) {
+          try {
+            const run = await getState();
+            if (cancelled) {
+              return;
+            }
+            applyState(run);
+            if (run.chat.started) {
+              try {
+                const history = await getChat();
+                if (!cancelled) {
+                  setMessages(history.messages);
+                }
+              } catch {
+                // Keep the current conversation if history cannot be loaded.
+              }
+            } else if (run.transcript.exists) {
+              showToast(
+                `Transcript ready (${run.transcript.segments} segments).`,
+              );
+            }
+            setTranscribeStatus(null);
+            setBusy(null);
+            setBusyMode(null);
+          } catch (error) {
+            if (!cancelled) {
+              setTranscribeStatus(null);
+              setBusy(null);
+              setBusyMode(null);
+              setActionError(describeFailure(error));
+            }
+          }
+          return;
+        }
+        setTranscribeStatus(job);
+      } catch {
+        // Keep polling through transient failures while transcription runs.
+      }
+      if (!cancelled) {
+        timer = window.setTimeout(poll, 600);
+      }
+    };
+    timer = window.setTimeout(poll, 600);
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [transcribingReattached]);
+
+  async function attachRunningTranscription(error: unknown): Promise<boolean> {
+    if (!(error instanceof ApiRequestError && error.code === "busy")) {
+      return false;
+    }
+    try {
+      const job = await getTranscribeStatus();
+      if (job.active) {
+        setTranscribeStatus(job);
+        setActionError(null);
+        return true;
+      }
+    } catch {
+      // Fall through to the original busy error.
+    }
+    return false;
+  }
+
+  useEffect(() => {
+    if (!active) {
+      return;
+    }
     endRef.current?.scrollIntoView?.({ block: "nearest" });
-  }, [messages, pendingMessage, sending]);
+  }, [active, messages, pendingMessage, sending]);
 
   async function refreshState() {
     try {
       applyState(await getState());
     } catch {
       // Keep the last known state; the next action refreshes it.
+    }
+  }
+
+  async function reloadConversation() {
+    await refreshState();
+    try {
+      const history = await getChat();
+      setMessages(history.messages);
+    } catch {
+      // Keep the local messages if history cannot be reloaded.
     }
   }
 
@@ -212,6 +348,9 @@ export default function ChatTab({
     } catch (error) {
       setConfirm(null);
       setPendingFile(null);
+      if (await attachRunningTranscription(error)) {
+        return;
+      }
       setActionError(describeFailure(error));
       await refreshState();
     } finally {
@@ -230,6 +369,9 @@ export default function ChatTab({
       await markChatStarted();
       showToast(`Transcript ready (${transcription.state.transcript.segments} segments). Chat started.`);
     } catch (error) {
+      if (await attachRunningTranscription(error)) {
+        return;
+      }
       setActionError(describeFailure(error));
       await refreshState();
     } finally {
@@ -250,6 +392,9 @@ export default function ChatTab({
       showToast(`Transcript replaced (${transcription.state.transcript.segments} segments). Chat started.`);
     } catch (error) {
       setConfirm(null);
+      if (await attachRunningTranscription(error)) {
+        return;
+      }
       setActionError(describeFailure(error));
       await refreshState();
     } finally {
@@ -272,6 +417,28 @@ export default function ChatTab({
     }
   }
 
+  function appendTurn(
+    text: string,
+    result: { reply: string; member: string | null; duration_ms?: number | null },
+  ) {
+    const reply = result.reply.trim()
+      ? result.reply
+      : "The agent returned an empty reply.";
+    setMessages((current) => [
+      ...current,
+      { role: "user", content: text, created_at: null },
+      {
+        role: "assistant",
+        content: reply,
+        created_at: null,
+        member: result.member,
+        duration_ms: result.duration_ms ?? null,
+      },
+    ]);
+    setPendingMessage(null);
+    setActiveAgent(null);
+  }
+
   async function send() {
     const text = draft.trim();
     if (!text || sending || !started) {
@@ -282,29 +449,44 @@ export default function ChatTab({
     setActionError(null);
     setPendingMessage(text);
     setDraft("");
+    setActiveAgent(null);
+    let receivedStreamEvent = false;
     try {
-      const response = await sendChat(text);
-      const reply = response.reply.trim()
-        ? response.reply
-        : "The agent returned an empty reply.";
-      setMessages((current) => [
-        ...current,
-        { role: "user", content: text, created_at: null },
-        {
-          role: "assistant",
-          content: reply,
-          created_at: null,
-          member: response.member,
-        },
-      ]);
-      setPendingMessage(null);
+      let response: {
+        reply: string;
+        member: string | null;
+        duration_ms?: number | null;
+      };
+      try {
+        response = await streamChat(text, (event) => {
+          receivedStreamEvent = true;
+          if (event.type === "agent_start") {
+            setActiveAgent(event.member);
+          } else if (event.type === "agent_end") {
+            setActiveAgent(null);
+          }
+        });
+      } catch (streamError) {
+        if (receivedStreamEvent) {
+          setPendingMessage(null);
+          setActiveAgent(null);
+          setDraft(text);
+          setSendError(describeFailure(streamError));
+          await reloadConversation();
+          return;
+        }
+        response = await sendChat(text);
+      }
+      appendTurn(text, response);
       await refreshState();
     } catch (error) {
       setPendingMessage(null);
+      setActiveAgent(null);
       setDraft(text);
       setSendError(describeFailure(error));
     } finally {
       setSending(false);
+      setActiveAgent(null);
     }
   }
 
@@ -338,7 +520,7 @@ export default function ChatTab({
   }
 
   function closeConfirm() {
-    if (busy !== null) {
+    if (effectiveBusy !== null) {
       return;
     }
     setConfirm(null);
@@ -356,7 +538,7 @@ export default function ChatTab({
 
   if (loading) {
     return (
-      <section className="tab-panel chat-start">
+      <section className="tab-panel chat-start" hidden={!active}>
         <p role="status">Loading the run…</p>
       </section>
     );
@@ -364,7 +546,7 @@ export default function ChatTab({
 
   if (loadError) {
     return (
-      <section className="tab-panel chat-start">
+      <section className="tab-panel chat-start" hidden={!active}>
         <StatusMessage
           tone="error"
           action={{ label: "Try again", onClick: () => void load() }}
@@ -380,7 +562,8 @@ export default function ChatTab({
       <section
         className="tab-panel chat-start"
         aria-label="Start a chat"
-        aria-busy={busy !== null}
+        aria-busy={effectiveBusy !== null}
+        hidden={!active}
       >
         <div
           className={`dropzone dropzone--hero${dragActive ? " dropzone--active" : ""}`}
@@ -401,7 +584,7 @@ export default function ChatTab({
               selectFile(event.target.files?.[0]);
               event.target.value = "";
             }}
-            disabled={busy !== null}
+            disabled={effectiveBusy !== null}
           />
           <label htmlFor="video-file" className="dropzone-hero-label">
             <UploadIcon />
@@ -412,6 +595,12 @@ export default function ChatTab({
           MP4, MOV, MKV, AVI, or WebM. Longer videos are rejected based on the
           limit in Settings.
         </p>
+
+        {transcribeStatus?.active && (
+          <StatusMessage tone="info">
+            A transcription is already running.
+          </StatusMessage>
+        )}
 
         {actionError && (
           <StatusMessage tone="error" actions={settingsAction(actionError)}>
@@ -424,9 +613,9 @@ export default function ChatTab({
             type="button"
             className="start-primary"
             onClick={() => void useStored()}
-            disabled={!hasStored || busy !== null}
+            disabled={!hasStored || effectiveBusy !== null}
           >
-            {busy === "start" ? "Starting…" : "Use Video and Transcript Stored"}
+            {effectiveBusy === "start" ? "Starting…" : "Use Video and Transcript Stored"}
           </button>
           {!hasStored && (
             <p className="field-hint">
@@ -438,9 +627,9 @@ export default function ChatTab({
               type="button"
               className="secondary"
               onClick={() => void transcribeStored()}
-              disabled={busy !== null}
+              disabled={effectiveBusy !== null}
             >
-              {busy === "transcribe" ? "Transcribing…" : "Transcribe video"}
+              {effectiveBusy === "transcribe" ? "Transcribing…" : "Transcribe video"}
             </button>
           )}
           {hasStored && (
@@ -448,19 +637,24 @@ export default function ChatTab({
               type="button"
               className="secondary"
               onClick={() => setConfirm("retranscribe")}
-              disabled={busy !== null}
+              disabled={effectiveBusy !== null}
             >
               Transcribe stored video again
             </button>
           )}
-          {progressInfo && !confirm && <BusySteps {...progressInfo} />}
+          {progressInfo && !confirm && (
+            <BusySteps
+              {...progressInfo}
+              startedAt={transcribeStatus?.started_at_ms ?? null}
+            />
+          )}
         </div>
 
         {confirm === "upload" && (
           <ConfirmDialog
             title="Save this video and start transcription?"
             confirmLabel="Save and transcribe"
-            busy={busy !== null}
+            busy={effectiveBusy !== null}
             busyLabel={busyLabel}
             onCancel={closeConfirm}
             onConfirm={() => {
@@ -479,7 +673,12 @@ export default function ChatTab({
                 existing chat and derived artifacts.
               </p>
             )}
-            {progressInfo && <BusySteps {...progressInfo} />}
+            {progressInfo && (
+              <BusySteps
+                {...progressInfo}
+                startedAt={transcribeStatus?.started_at_ms ?? null}
+              />
+            )}
           </ConfirmDialog>
         )}
 
@@ -487,7 +686,7 @@ export default function ChatTab({
           <ConfirmDialog
             title="Transcribe the stored video again?"
             confirmLabel="Transcribe again"
-            busy={busy !== null}
+            busy={effectiveBusy !== null}
             busyLabel={busyLabel}
             danger
             onCancel={closeConfirm}
@@ -498,7 +697,12 @@ export default function ChatTab({
               Settings. The chat, transcript review, cuts, panels, and render
               outputs will be cleared.
             </p>
-            {progressInfo && <BusySteps {...progressInfo} />}
+            {progressInfo && (
+              <BusySteps
+                {...progressInfo}
+                startedAt={transcribeStatus?.started_at_ms ?? null}
+              />
+            )}
           </ConfirmDialog>
         )}
       </section>
@@ -506,7 +710,11 @@ export default function ChatTab({
   }
 
   return (
-    <section className="tab-panel chat-active" aria-label="Conversation">
+    <section
+      className="tab-panel chat-active"
+      aria-label="Conversation"
+      hidden={!active}
+    >
       <div
         className="chat-messages"
         role="log"
@@ -531,14 +739,15 @@ export default function ChatTab({
                 <li
                   key={`assistant-${index}`}
                   className="message message--assistant"
+                  data-agent={agentKeyForName(message.member)}
                 >
-                  <span className="message-avatar" aria-hidden="true">
-                    <SparkleIcon />
-                  </span>
+                  <AgentAvatar member={message.member} />
                   <div className="message-body">
-                    <span className="message-author">
-                      {message.member ?? "Kairo Team"}
-                    </span>
+                    <div className="message-header">
+                      <span className="message-author">
+                        {agentDisplayName(message.member)}
+                      </span>
+                    </div>
                     <div className="message-markdown">
                       <ReactMarkdown
                         remarkPlugins={[remarkGfm]}
@@ -561,6 +770,11 @@ export default function ChatTab({
                           </button>
                         </div>
                       )}
+                    {typeof message.duration_ms === "number" && (
+                      <p className="message-worked">
+                        Worked for {formatWorkedDuration(message.duration_ms)}
+                      </p>
+                    )}
                   </div>
                 </li>
               ),
@@ -571,14 +785,19 @@ export default function ChatTab({
               </li>
             )}
             {sending && (
-              <li className="message message--assistant">
-                <span className="message-avatar" aria-hidden="true">
-                  <SparkleIcon />
-                </span>
+              <li
+                className="message message--assistant is-working"
+                data-agent={agentKeyForName(workingAgent)}
+              >
+                <AgentAvatar member={workingAgent} working />
                 <div className="message-body">
-                  <span className="message-author">Kairo Team</span>
+                  <div className="message-header">
+                    <span className="message-author">
+                      {agentDisplayName(workingAgent)}
+                    </span>
+                    <AgentWave member={workingAgent} />
+                  </div>
                   <p className="message-plain muted">
-                    Thinking…{" "}
                     <span className="thinking-elapsed" aria-hidden="true">
                       {formatElapsed(thinkingSeconds)}
                     </span>

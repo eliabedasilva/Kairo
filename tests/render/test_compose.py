@@ -66,6 +66,21 @@ def workspace(tmp_path: Path, monkeypatch) -> dict[str, Path]:
 
     monkeypatch.setattr(frames_mod, "extract_frame", frame_provider)
     monkeypatch.setattr(compose_mod, "extract_frame", frame_provider)
+
+    class _FakeReader:
+        def __init__(self, video):
+            self.video = video
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc_info):
+            return None
+
+        def frames_at(self, timestamps):
+            return {float(ts): _frame(float(ts)) for ts in timestamps}
+
+    monkeypatch.setattr(preview_mod, "FrameReader", _FakeReader)
     monkeypatch.setattr(frames_mod, "detect_face", lambda image: None)
     monkeypatch.setattr(compose_mod, "detect_face", lambda image: None)
     video = tmp_path / "data" / "videos" / "clip.mp4"

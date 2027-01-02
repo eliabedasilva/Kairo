@@ -53,6 +53,49 @@ function stubApi(initialState: RunState = emptyState) {
   return fetchMock;
 }
 
+function manualStreamResponse() {
+  const encoder = new TextEncoder();
+  const queue: Array<{ done: boolean; value?: Uint8Array }> = [];
+  let waiting:
+    | ((result: { done: boolean; value?: Uint8Array }) => void)
+    | null = null;
+  const deliver = (result: { done: boolean; value?: Uint8Array }) => {
+    if (waiting) {
+      const resolve = waiting;
+      waiting = null;
+      resolve(result);
+    } else {
+      queue.push(result);
+    }
+  };
+  const reader = {
+    read: () =>
+      queue.length
+        ? Promise.resolve(queue.shift()!)
+        : new Promise<{ done: boolean; value?: Uint8Array }>((resolve) => {
+            waiting = resolve;
+          }),
+    releaseLock: vi.fn(),
+    cancel: vi.fn(async () => {}),
+  };
+  return {
+    response: {
+      ok: true,
+      status: 200,
+      body: { getReader: () => reader },
+    } as unknown as Response,
+    push(event: unknown) {
+      deliver({
+        done: false,
+        value: encoder.encode(`${JSON.stringify(event)}\n`),
+      });
+    },
+    close() {
+      deliver({ done: true });
+    },
+  };
+}
+
 describe("App", () => {
   it("shows the three tabs with Chat active by default", async () => {
     stubApi();
@@ -265,6 +308,89 @@ describe("App", () => {
     expect(
       await screen.findByText("Chat cleared. Video and transcript kept."),
     ).toBeTruthy();
+  });
+
+  it("keeps a streaming chat turn alive while other tabs are open", async () => {
+    const stream = manualStreamResponse();
+    const fetchMock = vi.fn(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        if (url === "/api/health") {
+          return jsonResponse({ status: "ok" });
+        }
+        if (url === "/api/settings") {
+          return jsonResponse(settingsResponse);
+        }
+        if (url === "/api/state" && method === "GET") {
+          return jsonResponse(readyState);
+        }
+        if (url === "/api/chat" && method === "GET") {
+          return jsonResponse({ messages: [] });
+        }
+        if (url === "/api/transcribe/status" && method === "GET") {
+          return jsonResponse({ active: false, started_at_ms: null });
+        }
+        if (url === "/api/render" && method === "GET") {
+          return jsonResponse(emptyRenderState);
+        }
+        if (
+          url === "/api/render/previews/status" &&
+          method === "GET"
+        ) {
+          return jsonResponse({
+            active: false,
+            completed_panels: 0,
+            total_panels: 0,
+            started_at_ms: null,
+          });
+        }
+        if (url === "/api/chat/stream" && method === "POST") {
+          return stream.response;
+        }
+        return jsonResponse(
+          { error: { code: "not_found", message: "nope" } },
+          false,
+        );
+      },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+    const input = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "Find cuts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+
+    expect(screen.getByText("Find cuts")).toBeTruthy();
+    expect(document.querySelector(".message.is-working")).toBeTruthy();
+    const chatSection = document.querySelector(
+      'section[aria-label="Conversation"]',
+    ) as HTMLElement;
+    expect(chatSection.hasAttribute("hidden")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Previews" }));
+    expect(chatSection.hasAttribute("hidden")).toBe(true);
+    expect(screen.getByRole("heading", { name: "Previews" })).toBeTruthy();
+
+    stream.push({ type: "agent_start", member: "Find Agent" });
+    stream.push({
+      type: "done",
+      reply: "Two cuts found.",
+      member: "Find Agent",
+      state: {},
+      duration_ms: 12400,
+    });
+    stream.close();
+
+    expect(await screen.findByText("Two cuts found.")).toBeTruthy();
+    expect(screen.getByText("Worked for 12.4s")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Chat" }));
+    expect(chatSection.hasAttribute("hidden")).toBe(false);
+    expect(document.body.contains(chatSection)).toBe(true);
+    expect(screen.getByText("Two cuts found.")).toBeTruthy();
+    expect(document.querySelector(".message.is-working")).toBeNull();
+    expect(input).toHaveProperty("disabled", false);
   });
 
   it("announces the selected tab", async () => {

@@ -156,3 +156,68 @@ def test_history_ignores_member_runs_and_keeps_chronological_order(tmp_path: Pat
         "reply two",
     ]
     assert [message["created_at"] for message in history] == [100, 100, 200, 200]
+
+
+def test_history_includes_the_routed_member_when_unambiguous(tmp_path: Path):
+    store = ChatStore(tmp_path / "chat")
+    member = RunOutput(
+        run_id="m1",
+        session_id=store.session_id,
+        agent_id="find-agent",
+        agent_name="Find Agent",
+        input=RunInput(input_content="hello"),
+        content="hi there",
+        created_at=105,
+        status=RunStatus.completed,
+    )
+    run = TeamRunOutput(
+        run_id="r1",
+        session_id=store.session_id,
+        team_id=KAIRO_TEAM_NAME,
+        input=TeamRunInput(input_content="hello"),
+        content="hi there",
+        created_at=100,
+        status=RunStatus.completed,
+        member_responses=[member],
+    )
+    session = TeamSession(
+        session_id=store.session_id,
+        team_id=KAIRO_TEAM_NAME,
+        runs=[run],
+    )
+    store.db.upsert_session(session)
+    store.db.upsert_run(run, session_id=store.session_id, run_index=0)
+
+    assert store.history() == [
+        {"role": "user", "content": "hello", "created_at": 100},
+        {
+            "role": "assistant",
+            "content": "hi there",
+            "created_at": 100,
+            "member": "Find Agent",
+        },
+    ]
+
+
+def test_record_turn_duration_persists_and_attaches_to_assistant_message(
+    tmp_path: Path,
+):
+    path = tmp_path / "chat"
+    store = ChatStore(path)
+    store.set_initial_message("initial table")
+    _seed(store, run_id="r1")
+
+    store.record_turn_duration("r1", 12400)
+
+    history = store.history()
+    assert "duration_ms" not in history[0]
+    assert "duration_ms" not in history[1]
+    assert history[2]["duration_ms"] == 12400
+
+    restarted = ChatStore(path)
+    assert restarted.history()[2]["duration_ms"] == 12400
+    assert (path / "turn_durations.json").is_file()
+
+    restarted.clear()
+    assert not (path / "turn_durations.json").exists()
+    assert ChatStore(path).history() == []

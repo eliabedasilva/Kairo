@@ -11,10 +11,16 @@ import argparse
 import json
 import logging
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 from kairo.config.settings import PROJECT_ROOT, load_settings
-from kairo.render.frames import Candidate, clamp_candidate_count, extract_candidates
+from kairo.render.frames import (
+    Candidate,
+    FrameReader,
+    clamp_candidate_count,
+    extract_candidates,
+)
 
 __all__ = [
     "build_preview",
@@ -160,6 +166,7 @@ def build_preview(
     candidate_count: int | None = None,
     preview_size: int | None = None,
     output_dir: str | Path | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> list[dict]:
     """Build the preview artifacts for every confirmed cut and persist the state.
 
@@ -193,29 +200,41 @@ def build_preview(
     )
 
     artifact: list[dict] = []
-    for cut in cuts:
-        cut_dir = base_output / cut["cut_id"]
-        cut_dir.mkdir(parents=True, exist_ok=True)
-        panels: list[dict] = []
-        for panel in cut["panels"]:
-            candidates = extract_candidates(
-                video, panel["start"], panel["end"], n=count
-            )
-            entries: list[dict] = []
-            for index, candidate in enumerate(candidates):
-                image_path = cut_dir / f"p{panel['panel_index']}_c{index}.png"
-                candidate.image.resize((size, size)).save(image_path)
-                entries.append(_candidate_entry(candidate, index, image_path))
-            best = max(range(len(entries)), key=lambda idx: entries[idx]["score"])
-            panels.append(
-                {
-                    **panel,
-                    "selected": best,
-                    "selected_timestamp": entries[best]["timestamp"],
-                    "candidates": entries,
-                }
-            )
-        artifact.append({**cut, "panels": panels, "output": None})
+    total_panels = sum(len(cut["panels"]) for cut in cuts)
+    completed_panels = 0
+    if on_progress is not None:
+        on_progress(0, total_panels)
+    with FrameReader(video) as frame_reader:
+        for cut in cuts:
+            cut_dir = base_output / cut["cut_id"]
+            cut_dir.mkdir(parents=True, exist_ok=True)
+            panels: list[dict] = []
+            for panel in cut["panels"]:
+                candidates = extract_candidates(
+                    video,
+                    panel["start"],
+                    panel["end"],
+                    n=count,
+                    frame_reader=frame_reader,
+                )
+                entries: list[dict] = []
+                for index, candidate in enumerate(candidates):
+                    image_path = cut_dir / f"p{panel['panel_index']}_c{index}.png"
+                    candidate.image.resize((size, size)).save(image_path)
+                    entries.append(_candidate_entry(candidate, index, image_path))
+                best = max(range(len(entries)), key=lambda idx: entries[idx]["score"])
+                panels.append(
+                    {
+                        **panel,
+                        "selected": best,
+                        "selected_timestamp": entries[best]["timestamp"],
+                        "candidates": entries,
+                    }
+                )
+                completed_panels += 1
+                if on_progress is not None:
+                    on_progress(completed_panels, total_panels)
+            artifact.append({**cut, "panels": panels, "output": None})
 
     _write_json(artifact_path, artifact)
     return artifact

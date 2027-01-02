@@ -122,10 +122,24 @@ export interface RenderState {
   cuts: RenderCut[];
 }
 
+export interface PreviewGenerationStatus {
+  active: boolean;
+  completed_panels: number;
+  total_panels: number;
+  started_at_ms: number | null;
+}
+
+export interface TranscriptionStatus {
+  active: boolean;
+  started_at_ms: number | null;
+}
+
 export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   created_at: number | null;
+  member?: string | null;
+  duration_ms?: number | null;
 }
 
 export interface ChatHistoryResponse {
@@ -136,7 +150,20 @@ export interface ChatTurnResponse {
   reply: string;
   member: string | null;
   state: unknown;
+  duration_ms?: number | null;
 }
+
+export type ChatStreamEvent =
+  | { type: "agent_start"; member: string }
+  | { type: "agent_end"; member: string }
+  | {
+      type: "done";
+      reply: string;
+      member: string | null;
+      state: unknown;
+      duration_ms: number;
+    }
+  | { type: "error"; code: string; message: string };
 
 export interface ChatStartResponse {
   state: RunState;
@@ -254,6 +281,10 @@ export function transcribeVideo(force = false): Promise<TranscribeResponse> {
   return request<TranscribeResponse>(`/api/transcribe${query}`, { method: "POST" });
 }
 
+export function getTranscribeStatus(): Promise<TranscriptionStatus> {
+  return request<TranscriptionStatus>("/api/transcribe/status");
+}
+
 export function getChat(): Promise<ChatHistoryResponse> {
   return request<ChatHistoryResponse>("/api/chat");
 }
@@ -271,12 +302,123 @@ export function sendChat(message: string): Promise<ChatTurnResponse> {
   return request<ChatTurnResponse>("/api/chat", jsonInit("POST", { message }));
 }
 
+function streamInterrupted(message = "The chat stream was interrupted. Try again."): ApiRequestError {
+  return new ApiRequestError(0, "stream_interrupted", message);
+}
+
+/**
+ * Send one chat message over the NDJSON stream and report agent activity
+ * events as they arrive. Resolves with the final turn payload from `done`.
+ */
+export async function streamChat(
+  message: string,
+  onEvent: (event: ChatStreamEvent) => void,
+): Promise<ChatTurnResponse> {
+  const response = await fetch("/api/chat/stream", jsonInit("POST", { message }));
+  if (!response.ok) {
+    throw await readError(response);
+  }
+  const body = response.body;
+  if (!body) {
+    throw streamInterrupted();
+  }
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const completed: { value: ChatTurnResponse | null } = { value: null };
+  let buffer = "";
+
+  const handleLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      return;
+    }
+    let parsed: ChatStreamEvent;
+    try {
+      parsed = JSON.parse(trimmed) as ChatStreamEvent;
+    } catch {
+      throw new ApiRequestError(
+        502,
+        "invalid_stream",
+        "The chat stream returned an invalid response.",
+      );
+    }
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof (parsed as { type?: unknown }).type !== "string"
+    ) {
+      throw new ApiRequestError(
+        502,
+        "invalid_stream",
+        "The chat stream returned an invalid response.",
+      );
+    }
+    onEvent(parsed);
+    if (parsed.type === "done") {
+      completed.value = {
+        reply: typeof parsed.reply === "string" ? parsed.reply : "",
+        member: parsed.member ?? null,
+        state: parsed.state,
+        duration_ms:
+          typeof parsed.duration_ms === "number" ? parsed.duration_ms : null,
+      };
+    } else if (parsed.type === "error") {
+      throw new ApiRequestError(
+        parsed.code === "provider_error" ? 502 : 400,
+        parsed.code || "provider_error",
+        parsed.message || "The chat provider failed. Check Settings and try again.",
+      );
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) {
+        break;
+      }
+      if (value) {
+        buffer += decoder.decode(value, { stream: true });
+      }
+      let newline = buffer.indexOf("\n");
+      while (newline >= 0) {
+        handleLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf("\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      handleLine(buffer);
+    }
+  } catch (error) {
+    if (error instanceof ApiRequestError) {
+      throw error;
+    }
+    throw streamInterrupted();
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // The lock may already be released after a stream error.
+    }
+  }
+  if (!completed.value) {
+    throw streamInterrupted("The chat stream ended before the reply arrived.");
+  }
+  return completed.value;
+}
+
 export function clearChat(): Promise<ClearResponse> {
   return request<ClearResponse>("/api/clear", { method: "POST" });
 }
 
 export function getRenderState(): Promise<RenderState> {
   return request<RenderState>("/api/render");
+}
+
+export function getPreviewStatus(): Promise<PreviewGenerationStatus> {
+  return request<PreviewGenerationStatus>("/api/render/previews/status");
 }
 
 export function generatePreviews(): Promise<RenderState> {

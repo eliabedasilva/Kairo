@@ -1,8 +1,9 @@
 """Frame extraction, candidate sampling, and the panel crop rule."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
 import cv2
 import numpy as np
@@ -12,12 +13,14 @@ from kairo.render.face import Face, detect_face
 
 __all__ = [
     "Candidate",
+    "FrameReader",
     "clamp_candidate_count",
     "crop_panel",
     "crop_panel_box",
     "extract_best_frame",
     "extract_candidates",
     "extract_frame",
+    "extract_frames",
     "list_candidates",
     "score_frame",
 ]
@@ -27,6 +30,7 @@ MIN_CANDIDATE_COUNT = 1
 MAX_CANDIDATE_COUNT = 10
 DEFAULT_MARGIN = 0.15
 DEFAULT_FACE_BONUS = 300.0
+MAX_FORWARD_GAP_SECONDS = 6.0
 
 
 @dataclass
@@ -105,19 +109,106 @@ def list_candidates(
     return [lo + i * step for i in range(count)]
 
 
+class FrameReader:
+    """Reusable video capture that groups nearby timestamps.
+
+    Seeking on compressed video decodes from the previous keyframe, so opening
+    the file and seeking for every sampled frame is very expensive. This reader
+    keeps one capture open and advances sequentially with `grab()` when the next
+    timestamp is close, seeking only when the gap is large or the request goes
+    backwards.
+    """
+
+    def __init__(self, video: str | Path) -> None:
+        self.video = Path(video)
+        self._capture: cv2.VideoCapture | None = None
+        self._fps = 30.0
+        self._next_frame_index: int | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
+
+    def _ensure_capture(self) -> cv2.VideoCapture:
+        if self._capture is None:
+            capture = cv2.VideoCapture(str(self.video))
+            if not capture.isOpened():
+                capture.release()
+                raise ValueError(f"cannot open video: {self.video}")
+            fps = float(capture.get(cv2.CAP_PROP_FPS) or 0.0)
+            self._capture = capture
+            self._fps = fps if fps > 0 else 30.0
+            self._next_frame_index = None
+        return self._capture
+
+    def frames_at(
+        self, timestamps: Sequence[float]
+    ) -> dict[float, Image.Image]:
+        """Return RGB frames for the requested timestamps, skipping unreadables."""
+        values = [float(timestamp) for timestamp in timestamps]
+        ordered = sorted(set(values))
+        if not ordered:
+            return {}
+        capture = self._ensure_capture()
+        fps = self._fps
+        max_gap_frames = max(1, round(fps * MAX_FORWARD_GAP_SECONDS))
+        frames: dict[float, Image.Image] = {}
+        for timestamp in ordered:
+            target_index = max(0, round(max(0.0, timestamp) * fps))
+            next_index = self._next_frame_index
+            need_seek = (
+                next_index is None
+                or target_index < next_index
+                or target_index - next_index > max_gap_frames
+            )
+            if need_seek:
+                capture.set(cv2.CAP_PROP_POS_FRAMES, target_index)
+                self._next_frame_index = target_index
+            else:
+                while (
+                    self._next_frame_index is not None
+                    and self._next_frame_index < target_index
+                ):
+                    if not capture.grab():
+                        break
+                    self._next_frame_index += 1
+            ok, frame = capture.read()
+            if not ok or frame is None:
+                continue
+            self._next_frame_index = target_index + 1
+            frames[timestamp] = Image.fromarray(
+                cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            )
+        return frames
+
+    def close(self) -> None:
+        if self._capture is not None:
+            self._capture.release()
+            self._capture = None
+        self._fps = 30.0
+        self._next_frame_index = None
+
+
+def extract_frames(
+    video: str | Path, timestamps: Sequence[float]
+) -> dict[float, Image.Image]:
+    """Extract multiple frames from one video, reusing the capture when possible."""
+    with FrameReader(video) as reader:
+        return reader.frames_at(timestamps)
+
+
 def extract_frame(video: str | Path, timestamp: float) -> Image.Image:
     """Grab the frame at timestamp (seconds) as RGB image."""
-    capture = cv2.VideoCapture(str(video))
-    try:
-        if not capture.isOpened():
-            raise ValueError(f"cannot open video: {video}")
-        capture.set(cv2.CAP_PROP_POS_MSEC, float(timestamp) * 1000.0)
-        ok, frame = capture.read()
-        if not ok or frame is None:
-            raise ValueError(f"cannot read frame at {timestamp}s: {video}")
-        return Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
-    finally:
-        capture.release()
+    target = float(timestamp)
+    with FrameReader(video) as reader:
+        reader._ensure_capture()
+        frames = reader.frames_at([target])
+    frame = frames.get(target)
+    if frame is None:
+        raise ValueError(f"cannot read frame at {timestamp}s: {video}")
+    return frame
 
 
 def crop_panel_box(
@@ -159,6 +250,7 @@ def extract_candidates(
     face_bonus: float = DEFAULT_FACE_BONUS,
     *,
     face_detector: Callable[[Image.Image], Face | None] | None = None,
+    frame_reader: FrameReader | None = None,
 ) -> list[Candidate]:
     """Sample `n` frames inside [start, end], score them, and crop each one.
 
@@ -166,11 +258,16 @@ def extract_candidates(
     read at all.
     """
     detector = face_detector or detect_face
+    timestamps = list_candidates(start, end, n=n, margin=margin)
+    clamped = [max(0.0, timestamp) for timestamp in timestamps]
+    if frame_reader is not None:
+        frames = frame_reader.frames_at(clamped)
+    else:
+        frames = extract_frames(video, clamped)
     candidates: list[Candidate] = []
-    for timestamp in list_candidates(start, end, n=n, margin=margin):
-        try:
-            frame = extract_frame(video, max(0.0, timestamp))
-        except ValueError:
+    for timestamp, target in zip(timestamps, clamped, strict=True):
+        frame = frames.get(target)
+        if frame is None:
             continue
         face = detector(frame)
         gray = _to_gray(frame)
