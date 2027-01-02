@@ -63,6 +63,10 @@ function baseResponder(state: RunState): Responder {
   };
 }
 
+function workingMessage(): HTMLElement | null {
+  return document.querySelector(".message.is-working");
+}
+
 type StreamStep =
   | { kind: "chunk"; value: Uint8Array }
   | { kind: "done" }
@@ -656,12 +660,13 @@ describe("ChatTab", () => {
     fireEvent.change(input, { target: { value: "Find cuts" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    const thinking = screen.getByText(/Thinking…/);
-    const pending = thinking.closest("li");
+    const pending = workingMessage();
     expect(pending?.getAttribute("data-agent")).toBe("team");
     expect(pending?.querySelector(".agent-avatar.is-working")).toBeTruthy();
     expect(pending?.querySelector(".agent-avatar-sheen")).toBeTruthy();
     expect(pending?.querySelectorAll(".agent-wave > span")).toHaveLength(3);
+    expect(pending?.querySelector(".thinking-elapsed")?.textContent).toBe("0s");
+    expect(pending?.textContent).not.toContain("Thinking…");
     expect(screen.getByText("Find cuts")).toBeTruthy();
     await waitFor(() => {
       expect(sentMessage).toBe("Find cuts");
@@ -684,7 +689,7 @@ describe("ChatTab", () => {
     expect(reply?.querySelector(".agent-avatar")).toBeTruthy();
     expect(reply?.querySelector(".agent-avatar.is-working")).toBeNull();
     expect(reply?.querySelector(".agent-wave")).toBeNull();
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    expect(workingMessage()).toBeNull();
     expect(input.value).toBe("");
   });
 
@@ -757,7 +762,7 @@ describe("ChatTab", () => {
       "The chat provider failed. Check Settings and try again.",
     );
     expect(input.value).toBe("Find cuts");
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    expect(workingMessage()).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
@@ -939,18 +944,14 @@ describe("ChatTab", () => {
     fireEvent.change(input, { target: { value: "Find cuts" } });
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
-    expect(
-      screen.getByText(/Thinking…/).closest("li")?.getAttribute("data-agent"),
-    ).toBe("team");
+    expect(workingMessage()?.getAttribute("data-agent")).toBe("team");
 
     stream.push({ type: "agent_start", member: "Kairo Team" });
     stream.push({ type: "agent_end", member: "Kairo Team" });
     stream.push({ type: "agent_start", member: "Find Agent" });
 
     await waitFor(() => {
-      const working = screen
-        .getByText(/Thinking…/)
-        .closest("li") as HTMLElement | null;
+      const working = workingMessage();
       expect(working?.getAttribute("data-agent")).toBe("find");
       expect(working?.querySelector(".message-author")?.textContent).toBe(
         "Find Agent",
@@ -968,12 +969,7 @@ describe("ChatTab", () => {
 
     stream.push({ type: "agent_start", member: "Panels Agent" });
     await waitFor(() => {
-      expect(
-        screen
-          .getByText(/Thinking…/)
-          .closest("li")
-          ?.getAttribute("data-agent"),
-      ).toBe("panels");
+      expect(workingMessage()?.getAttribute("data-agent")).toBe("panels");
     });
 
     stream.push({
@@ -987,7 +983,7 @@ describe("ChatTab", () => {
 
     const bold = await screen.findByText("cuts");
     expect(bold.tagName).toBe("STRONG");
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    expect(workingMessage()).toBeNull();
     const replyItem = screen.getByText("Find Agent").closest("li");
     expect(replyItem?.getAttribute("data-agent")).toBe("find");
     expect(
@@ -1090,12 +1086,7 @@ describe("ChatTab", () => {
 
     stream.push({ type: "agent_start", member: "Find Agent" });
     await waitFor(() => {
-      expect(
-        screen
-          .getByText(/Thinking…/)
-          .closest("li")
-          ?.getAttribute("data-agent"),
-      ).toBe("find");
+      expect(workingMessage()?.getAttribute("data-agent")).toBe("find");
     });
 
     persisted = true;
@@ -1114,7 +1105,7 @@ describe("ChatTab", () => {
     expect(stateCalls).toBe(2);
     expect(historyCalls).toBe(2);
     expect(input.value).toBe("Find cuts");
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    expect(workingMessage()).toBeNull();
   });
 
   it("does not retry when the stream connection drops after events start", async () => {
@@ -1152,12 +1143,7 @@ describe("ChatTab", () => {
 
     stream.push({ type: "agent_start", member: "Find Agent" });
     await waitFor(() => {
-      expect(
-        screen
-          .getByText(/Thinking…/)
-          .closest("li")
-          ?.getAttribute("data-agent"),
-      ).toBe("find");
+      expect(workingMessage()?.getAttribute("data-agent")).toBe("find");
     });
     stream.fail();
 
@@ -1168,7 +1154,7 @@ describe("ChatTab", () => {
       expect(historyCalls).toBe(2);
     });
     expect(syncPosts).toBe(0);
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    expect(workingMessage()).toBeNull();
   });
 
   it("shows the persisted worked-for footer and omits it when duration is absent", async () => {

@@ -362,7 +362,7 @@ describe("App", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
 
     expect(screen.getByText("Find cuts")).toBeTruthy();
-    expect(screen.getByText(/Thinking…/)).toBeTruthy();
+    expect(document.querySelector(".message.is-working")).toBeTruthy();
     const chatSection = document.querySelector(
       'section[aria-label="Conversation"]',
     ) as HTMLElement;
@@ -389,7 +389,7 @@ describe("App", () => {
     expect(chatSection.hasAttribute("hidden")).toBe(false);
     expect(document.body.contains(chatSection)).toBe(true);
     expect(screen.getByText("Two cuts found.")).toBeTruthy();
-    expect(screen.queryByText(/Thinking…/)).toBeNull();
+    expect(document.querySelector(".message.is-working")).toBeNull();
     expect(input).toHaveProperty("disabled", false);
   });
 

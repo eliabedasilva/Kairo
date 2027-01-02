@@ -798,7 +798,6 @@ export default function ChatTab({
                     <AgentWave member={workingAgent} />
                   </div>
                   <p className="message-plain muted">
-                    Thinking…{" "}
                     <span className="thinking-elapsed" aria-hidden="true">
                       {formatElapsed(thinkingSeconds)}
                     </span>
