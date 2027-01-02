@@ -17,7 +17,7 @@ import {
 import ChatTab from "./tabs/ChatTab";
 import PreviewsTab from "./tabs/PreviewsTab";
 import SettingsTab from "./tabs/SettingsTab";
-import mark from "./assets/kairo-mark.png";
+import mark from "./assets/kairo-mark.svg";
 import { applyTheme, readTheme } from "./theme";
 import type { Theme } from "./theme";
 import "./app.css";

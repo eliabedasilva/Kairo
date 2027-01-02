@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Kairo">
+  <rect width="512" height="512" rx="116" fill="#2F62D8" />
+  <g transform="translate(96 85) scale(7.6)">
+    <circle cx="10" cy="22" r="3" fill="#F0E24B" />
+    <path
+      fill="#F0E24B"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M14 12 C22 9 33 10 37 17 C40 23 39 32 33 36 C26 40 16 39 11.5 32 C8 26 8.5 15.5 14 12 Z M21.5 23 A2 2 0 0 1 23.5 25 V28 A2 2 0 0 1 21.5 30 A2 2 0 0 1 19.5 28 V25 A2 2 0 0 1 21.5 23 Z M29.5 23 A2 2 0 0 1 31.5 25 V28 A2 2 0 0 1 29.5 30 A2 2 0 0 1 27.5 28 V25 A2 2 0 0 1 29.5 23 Z"
+    />
+  </g>
+  <g transform="translate(62 53) scale(7.6)">
+    <circle cx="10" cy="22" r="3" fill="#F4F2EE" />
+    <path
+      fill="#F4F2EE"
+      fill-rule="evenodd"
+      clip-rule="evenodd"
+      d="M14 12 C22 9 33 10 37 17 C40 23 39 32 33 36 C26 40 16 39 11.5 32 C8 26 8.5 15.5 14 12 Z M21.5 23 A2 2 0 0 1 23.5 25 V28 A2 2 0 0 1 21.5 30 A2 2 0 0 1 19.5 28 V25 A2 2 0 0 1 21.5 23 Z M29.5 23 A2 2 0 0 1 31.5 25 V28 A2 2 0 0 1 29.5 30 A2 2 0 0 1 27.5 28 V25 A2 2 0 0 1 29.5 23 Z"
+    />
+  </g>
+</svg>
